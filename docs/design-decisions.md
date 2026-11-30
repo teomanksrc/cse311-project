@@ -47,7 +47,7 @@ Answers to the open design questions in the project guidelines (slide 8).
 | Pure `scoring/services.py` | Testable without a database; easy to explain. |
 | Cached score tables | Fast dashboards; always recomputed in the same transaction as the change. |
 | DB constraints (unique, CHECK) | The database stays valid even if a form is bypassed. |
-| PostgreSQL, SQLite fallback | Postgres is needed for CSE 321 features; SQLite keeps local work unblocked when Docker is off. |
+| PostgreSQL, SQLite fallback in development only | Postgres is needed for CSE 321 features; SQLite keeps local work unblocked when Docker is off. With `DJANGO_DEBUG=False` there is no fallback: the app refuses to start without PostgreSQL (fail-fast), unless `USE_SQLITE=True` is set explicitly. |
 | Isolation level: READ COMMITTED | PostgreSQL default. Readers never see a half-finished recompute. Recomputes for different students touch different rows; recomputes for the same student are serialized by locking the student's row (`SELECT ... FOR UPDATE`), always in student-id order to avoid deadlocks. SERIALIZABLE would also work but needs retry logic everywhere. |
 | No duplicate indexes | Django already indexes every foreign key; `scoring/test_concurrency.py` checks `pg_index` so duplicates cannot come back. |
 | Department averages in a materialized view | `scoring_department_po_stats` (11 rows) is read by the department dashboard instead of aggregating `StudentPOScore` on every page load. On PostgreSQL it is a `MATERIALIZED VIEW` with a unique index on `program_outcome_id`; on SQLite it is an ordinary `VIEW` with the same name and columns, so the reading code is identical. Measurements: `docs/performance.md`. |

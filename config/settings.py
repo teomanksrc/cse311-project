@@ -8,6 +8,7 @@ import socket
 import warnings
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -71,9 +72,10 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 
-# Database: PostgreSQL by default, with an automatic SQLite fallback.
-# USE_SQLITE=True forces SQLite. Otherwise we probe the Postgres port and fall back
-# to SQLite if nothing is listening (e.g. Docker is not running).
+# Database: PostgreSQL by default.
+# USE_SQLITE=True forces SQLite. Otherwise we probe the Postgres port. If nothing is listening
+# (e.g. Docker is not running), development (DEBUG=True) falls back to SQLite with a warning,
+# but production (DEBUG=False) stops: writing real data into a local SQLite file would be silent data loss.
 def postgres_reachable(host, port, timeout=1.0):
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -82,16 +84,30 @@ def postgres_reachable(host, port, timeout=1.0):
         return False
 
 
+def use_postgres(use_sqlite, debug, reachable, where):
+    """True for PostgreSQL, False for SQLite. Raises when production cannot reach PostgreSQL."""
+    if use_sqlite:
+        return False
+    if reachable():
+        return True
+    if debug:
+        warnings.warn(f"PostgreSQL not reachable at {where}; falling back to SQLite.", stacklevel=2)
+        return False
+    raise ImproperlyConfigured(
+        f"PostgreSQL not reachable at {where} and DJANGO_DEBUG=False, so the app will not fall back to SQLite. "
+        "Start PostgreSQL (or fix POSTGRES_HOST/POSTGRES_PORT), or set USE_SQLITE=True on purpose."
+    )
+
+
 DB_HOST = os.environ.get("POSTGRES_HOST", "localhost")
 DB_PORT = int(os.environ.get("POSTGRES_PORT", "5432"))
 
-if env_bool("USE_SQLITE", False):
-    USE_POSTGRES = False
-elif postgres_reachable(DB_HOST, DB_PORT):
-    USE_POSTGRES = True
-else:
-    USE_POSTGRES = False
-    warnings.warn(f"PostgreSQL not reachable at {DB_HOST}:{DB_PORT}; falling back to SQLite.", stacklevel=2)
+USE_POSTGRES = use_postgres(
+    use_sqlite=env_bool("USE_SQLITE", False),
+    debug=DEBUG,
+    reachable=lambda: postgres_reachable(DB_HOST, DB_PORT),
+    where=f"{DB_HOST}:{DB_PORT}",
+)
 
 if USE_POSTGRES:
     DATABASES = {

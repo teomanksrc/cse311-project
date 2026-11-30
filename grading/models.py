@@ -8,7 +8,13 @@ from curriculum.models import Assessment, CourseOffering
 
 
 class Enrollment(models.Model):
-    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="enrollments")
+    # limit_choices_to: forms (including the admin site) only offer and accept users with the student role.
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="enrollments",
+        limit_choices_to={"role": "STUDENT"},
+    )
     offering = models.ForeignKey(CourseOffering, on_delete=models.CASCADE, related_name="enrollments")
 
     class Meta:

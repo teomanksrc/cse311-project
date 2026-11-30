@@ -35,7 +35,13 @@ class CourseOffering(models.Model):
 
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="offerings")
     term = models.CharField(max_length=20, help_text='e.g. "2026-Fall"')
-    instructor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="taught_offerings")
+    # limit_choices_to: forms (including the admin site) only offer and accept users with the instructor role.
+    instructor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="taught_offerings",
+        limit_choices_to={"role": "INSTRUCTOR"},
+    )
 
     class Meta:
         ordering = ["-term", "course__code"]

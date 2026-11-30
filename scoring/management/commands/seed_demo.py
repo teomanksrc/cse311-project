@@ -100,9 +100,7 @@ def upsert_user(username, role, first_name, last_name, student_number=None):
     user.role = role
     user.first_name, user.last_name = first_name, last_name
     user.student_number = student_number
-    user.email = f"{username}@example.com"
-    user.is_staff = role == User.Role.ADMIN
-    user.is_superuser = role == User.Role.ADMIN
+    user.email = f"{username}@example.com"  # is_staff / is_superuser follow the role (User.save)
     user.set_password(DEMO_PASSWORD)
     user.save()
     return user

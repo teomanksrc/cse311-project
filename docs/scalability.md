@@ -115,7 +115,7 @@ load.
 | **Database constraints** | unique and CHECK constraints in the schema | Bad data is rejected even if a form is bypassed |
 | **Docker health check and restart policy** | `docker-compose.yml`: `pg_isready` every 5 s, `restart: unless-stopped` | The database container restarts after a crash or a reboot; `docker compose up --wait` waits until it is healthy |
 | **Named volume** | `po_system_pgdata` | Data survives container removal and image upgrades (`docker compose down` keeps it; only `down -v` deletes it) |
-| **Automatic SQLite fallback** | `config/settings.py` probes the Postgres port and falls back to SQLite | The application and the developers keep working when Docker is off. The fallback is a development convenience, not a copy of production data |
+| **SQLite fallback in development only, fail-fast in production** | `config/settings.py` probes the Postgres port. With `DJANGO_DEBUG=True` it falls back to SQLite with a warning; with `DJANGO_DEBUG=False` it stops with `ImproperlyConfigured` unless `USE_SQLITE=True` is set on purpose (`config/tests.py`) | Developers keep working when Docker is off, while a production server that loses its database refuses to start instead of silently writing real data into a local SQLite file |
 | **CI on PostgreSQL** | `.github/workflows/ci.yml` runs ruff, `makemigrations --check`, `migrate` and the whole test suite against a `postgres:16` service | PostgreSQL-only behaviour (row locks, the materialized view, duplicate-index check) is tested on every push |
 | **Backups and restore** | `backup_db`, `restore_db` (below) | Recovery from data loss or a wrong bulk import |
 
