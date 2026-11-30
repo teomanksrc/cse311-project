@@ -134,9 +134,17 @@ Then open http://localhost:8000/. With `DJANGO_DEBUG=False` the container refuse
 
 ## Documentation
 
-See [docs/](docs/): `architecture.md`, `class-diagram.md`, `data-model.md`, `design-decisions.md`, `backlog.md`.
+See [docs/](docs/): `architecture.md`, `class-diagram.md`, `data-model.md`, `design-decisions.md`, `backlog.md`, `performance.md`, `scalability.md`.
 
 ## Scope
 
-Current state is the first checkpoint: setup, data model, scoring, grade entry, student and department dashboards, CI.
-Planned: syllabus upload auto-configuration, bulk grade import, AI-generated reports, third-party integrations.
+Built (state of 30 November 2026, ready for the final demo):
+- Scoring: weighted Assessment -> LO -> PO scores with incomplete-score rules, cached and recomputed on every change.
+- Instructors: setup pages for LOs, assessments and weights, syllabus upload (Gemini proposes, the instructor approves),
+  grade entry, bulk CSV/XLSX import and a class overview.
+- Students: PO profile with a per-course breakdown, NG markers, low-score warning and a performance report with AI commentary.
+- Department head: PO averages (materialized view), PO coverage, students with a low PO, low-score e-mails.
+- Data systems and delivery: index review, backups, fail-fast without PostgreSQL in production, CI on PostgreSQL, CD to ghcr.io.
+
+Not built: partitioning and replication are a written plan only (`docs/scalability.md`). A real OBS/LMS integration,
+Redis and dashboard filters were dropped.
