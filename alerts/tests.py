@@ -144,6 +144,59 @@ class CommandTests(AlertTestBase):
         self.assertEqual(len(mail.outbox), 1)
 
 
+class HeadViewTests(AlertTestBase):
+    """The head can see who has a low PO: a table on the department dashboard and a badge on the report list."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.get(username="head"))
+
+    def dashboard(self):
+        return self.client.get(reverse("scoring:department_dashboard"))
+
+    def test_no_low_scores_message(self):
+        response = self.dashboard()
+        self.assertEqual(response.context["low_students"], [])
+        self.assertContains(response, "No student has a program outcome below 60")
+
+    def test_table_lists_the_student_and_pos_live_before_any_alert_is_sent(self):
+        self.set_score(self.batuhan, 2, Decimal("45.54"))
+        self.set_score(self.batuhan, 1, Decimal("50"))
+        response = self.dashboard()
+        rows = response.context["low_students"]
+        self.assertEqual([row["student"] for row in rows], [self.batuhan])
+        self.assertEqual([s.program_outcome.number for s in rows[0]["scores"]], [1, 2])
+        self.assertFalse(rows[0]["emailed"])
+        self.assertContains(response, "PO2: 45.5")
+        self.assertContains(response, reverse("reporting:student_report", args=[self.batuhan.id]))
+        self.assertContains(response, "not sent yet")
+
+    def test_status_turns_to_sent_after_the_alerts_are_mailed(self):
+        self.set_score(self.batuhan, 1, Decimal("50"))
+        sync_alerts()
+        send_pending_alerts()
+        self.assertTrue(self.dashboard().context["low_students"][0]["emailed"])
+
+        self.set_score(self.batuhan, 3, Decimal("20"))  # a new low PO that was not mailed yet
+        self.assertFalse(self.dashboard().context["low_students"][0]["emailed"])
+
+    def test_a_user_who_is_no_longer_a_student_drops_out(self):
+        self.set_score(self.batuhan, 1, Decimal("50"))
+        sync_alerts()
+        User.objects.filter(pk=self.batuhan.pk).update(role=User.Role.HEAD, student_number=None)
+        self.assertEqual(self.dashboard().context["low_students"], [])
+        self.assertEqual(sync_alerts()["deleted"], 1)
+        self.assertEqual(send_pending_alerts()["sent"], 0)
+
+    def test_report_list_shows_a_low_po_badge(self):
+        self.set_score(self.batuhan, 1, Decimal("50"))
+        self.set_score(self.batuhan, 2, Decimal("40"))
+        response = self.client.get(reverse("reporting:student_list"))
+        counts = {s.username: s.low_pos for s in response.context["students"]}
+        self.assertEqual(counts["Batuhan"], 2)
+        self.assertEqual(counts["Ali"], 0)
+        self.assertContains(response, "2 low POs")
+
+
 class DashboardWarningTests(AlertTestBase):
     def test_warning_lists_low_pos(self):
         self.set_score(self.batuhan, 1, Decimal("50.04"))

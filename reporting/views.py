@@ -1,9 +1,10 @@
-from django.db.models import Max
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404, redirect, render
 
 from accounts.models import User
 from accounts.permissions import role_required
 from reporting.models import PerformanceReport
+from reporting.rules import LOW_SCORE_THRESHOLD
 from reporting.services import build_report
 
 
@@ -50,7 +51,11 @@ def my_report(request):
 def student_list(request):
     students = (
         User.objects.filter(role=User.Role.STUDENT)
-        .annotate(last_report=Max("reports__created_at"))
+        .annotate(
+            last_report=Max("reports__created_at"),
+            # distinct: the two joins (reports, scores) would otherwise multiply the count
+            low_pos=Count("po_scores", filter=Q(po_scores__score__lt=LOW_SCORE_THRESHOLD), distinct=True),
+        )
         .order_by("last_name", "first_name", "username")
     )
     return render(request, "reporting/student_list.html", {"students": students})

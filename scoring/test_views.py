@@ -2,8 +2,9 @@
 
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from accounts.models import User
@@ -130,6 +131,50 @@ class StudentIsolationTests(ViewTestBase):
         profile = {row["po"].number: row["score"] for row in response.context["profile"]}
         own = StudentPOScore.objects.get(student=self.elif_, program_outcome__number=2)
         self.assertEqual(profile[2], float(round(own.score, 1)))
+
+
+class CourseBreakdownTests(ViewTestBase):
+    """The student can see which courses each PO score comes from (hover box and table row)."""
+
+    def profile(self):
+        self.login("Batuhan")
+        response = self.client.get(reverse("scoring:student_dashboard"))
+        return response, {row["po"].number: row for row in response.context["profile"]}
+
+    def test_po5_is_split_over_the_two_courses_that_feed_it(self):
+        response, rows = self.profile()
+        parts = rows[5]["courses"]
+        self.assertEqual([p["course"].code for p in parts], ["CSE321", "MAT241"])  # weights 4 and 3
+        self.assertEqual([p["share"] for p in parts], [57, 43])
+        stored = StudentPOScore.objects.get(student=self.elif_, program_outcome__number=5).score
+        weighted = sum(Decimal(str(p["score"])) * p["share"] for p in parts) / 100
+        self.assertAlmostEqual(float(weighted), float(stored), delta=0.1)  # rounded display values
+        self.assertIn("CSE321 Data Systems: ", response.context["chart"]["details"][4][0])
+        self.assertIn("% of this PO", response.context["chart"]["details"][4][0])
+        self.assertNotContains(response, "Expects:")  # the chart template's own comment must not show
+
+    def test_single_course_po_and_po_without_score(self):
+        _, rows = self.profile()
+        self.assertEqual([(p["course"].code, p["share"]) for p in rows[1]["courses"]], [("CSE311", 100)])
+        self.assertEqual(rows[9]["courses"], [])  # nothing feeds PO9 in seed_demo
+
+    def test_only_own_courses(self):
+        other = Course.objects.create(code="XYZ101", name="Other")
+        offering = CourseOffering.objects.create(course=other, term="2026-Fall", instructor=self.instructor)
+        Enrollment.objects.create(student=self.can, offering=offering)  # Ali only
+        response, rows = self.profile()
+        codes = {p["course"].code for row in rows.values() for p in row["courses"]}
+        self.assertEqual(codes, {"CSE311", "CSE321", "MAT241"})
+        self.assertNotContains(response, "XYZ101")
+
+
+class TemplateCommentTests(SimpleTestCase):
+    def test_single_line_comments_close_on_the_same_line(self):
+        """A {# ... #} comment spread over several lines is not a comment: Django prints it on the page."""
+        for path in (settings.BASE_DIR / "templates").rglob("*.html"):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+                if "{#" in line:
+                    self.assertIn("#}", line.split("{#", 1)[1], f"{path.name}:{number}: use {{% comment %}}")
 
 
 class GradeEntryTests(ViewTestBase):

@@ -1,10 +1,10 @@
 """Add a larger, deterministic showcase dataset on top of seed_demo (idempotent).
 
-    python manage.py seed_showcase             # seed_demo + 3 extra courses + 24 more students
+    python manage.py seed_showcase             # seed_demo + 3 extra courses, 3 instructors, 24 more students
     python manage.py seed_showcase --remove    # delete only what the showcase added
 
 The extra courses feed PO6-PO11 only, so Batuhan's and Ali's PO1-PO5 scores keep the
-guideline values from seed_demo. Every student here logs in with the demo password (1234).
+guideline values from seed_demo. Every user here logs in with the demo password (1234).
 """
 
 import random
@@ -71,6 +71,15 @@ SHOWCASE_COURSES = {
         "po_weights": {("LO1", 7): 3, ("LO1", 6): 2, ("LO2", 8): 4, ("LO2", 10): 3},
     },
 }
+
+# Extra instructors: username -> (first name, last name). The related CSE courses (CSE311, CSE321, CSE491)
+# stay with seed_demo's "instructor"; every other course gets its own instructor.
+SHOWCASE_INSTRUCTORS = {
+    "instructor1": ("Leyla", "Ergin"),
+    "instructor2": ("Hakan", "Sezer"),
+    "instructor3": ("Nur", "Akın"),
+}
+OFFERING_INSTRUCTORS = {"MAT241": "instructor1", "CSE403": "instructor2", "ENG301": "instructor3"}
 
 # username: (first name, last name, base level). The base level is the centre of that student's grades.
 # Batuhan and Ali are not here: their grades are written out in DEMO_STUDENT_GRADES.
@@ -171,19 +180,25 @@ class Command(BaseCommand):
                 message = f"Showcase data removed. {students} students and {courses} courses remain (plain seed_demo)."
             else:
                 message = (
-                    f"Showcase data ready: {students} students, {courses} courses. "
-                    f"Every login uses the demo password: {DEMO_PASSWORD}"
+                    f"Showcase data ready: {students} students, {courses} courses, "
+                    f"instructors: instructor (CSE311, CSE321, CSE491), instructor1 (MAT241), "
+                    f"instructor2 (CSE403), instructor3 (ENG301). Every login uses the demo password: {DEMO_PASSWORD}"
                 )
             self.stdout.write(self.style.SUCCESS(message))
 
     @transaction.atomic
     def seed(self):
-        instructor = User.objects.get(username="instructor")
+        instructors = {"instructor": User.objects.get(username="instructor")}
+        for username, (first, last) in SHOWCASE_INSTRUCTORS.items():
+            instructors[username] = upsert_user(username, User.Role.INSTRUCTOR, first, last)
         pos = {po.number: po for po in ProgramOutcome.objects.all()}
 
         offerings = {code: CourseOffering.objects.get(course__code=code, term=TERM) for code in DEMO_COURSES}
         for code, spec in SHOWCASE_COURSES.items():
-            offerings[code] = self.seed_course(code, spec, instructor, pos)
+            offerings[code] = self.seed_course(code, spec, pos)
+        for code, offering in offerings.items():  # seed_demo gave every offering to "instructor"
+            offering.instructor = instructors[OFFERING_INSTRUCTORS.get(code, "instructor")]
+            offering.save(update_fields=["instructor"])
 
         students = {username: User.objects.get(username=username) for username in DEMO_STUDENT_GRADES}
         for number, (username, (first, last, _base)) in enumerate(
@@ -226,11 +241,11 @@ class Command(BaseCommand):
         for student in sorted(students.values(), key=lambda user: user.id):  # id order, as recompute.py requires
             recompute_student(student)
 
-    def seed_course(self, code, spec, instructor, pos):
+    def seed_course(self, code, spec, pos):
         course, _ = Course.objects.update_or_create(code=code, defaults={"name": spec["name"]})
-        offering, _ = CourseOffering.objects.update_or_create(
-            course=course, term=TERM, defaults={"instructor": instructor}
-        )
+        offering, _ = CourseOffering.objects.get_or_create(
+            course=course, term=TERM, defaults={"instructor": User.objects.get(username="instructor")}
+        )  # the instructor is set by seed(), from OFFERING_INSTRUCTORS
         los = {
             lo_code: LearningOutcome.objects.update_or_create(
                 offering=offering, code=lo_code, defaults={"description": text}
@@ -259,6 +274,11 @@ class Command(BaseCommand):
         # Deleting a course cascades to offerings, LOs, assessments, weights and ALL enrollments in them,
         # which includes Batuhan's and Ali's.
         Course.objects.filter(code__in=SHOWCASE_COURSES).delete()
+        # Offerings protect their instructor, so hand what they still teach (MAT241) back to "instructor" first.
+        CourseOffering.objects.filter(instructor__username__in=SHOWCASE_INSTRUCTORS).update(
+            instructor=User.objects.get(username="instructor")
+        )
+        User.objects.filter(username__in=SHOWCASE_INSTRUCTORS).delete()
         # Their cached PO6-PO11 rows must go too: recompute the two remaining demo students explicitly.
         for student in User.objects.filter(username__in=DEMO_STUDENT_GRADES).order_by("id"):
             recompute_student(student)

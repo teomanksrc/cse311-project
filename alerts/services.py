@@ -10,9 +10,15 @@ from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import User
 from alerts.models import POAlert
 from reporting.rules import LOW_SCORE_THRESHOLD
 from scoring.models import StudentPOScore
+
+
+def low_student_scores():
+    """PO scores below the threshold, of users who are students now (a role can change; old scores stay)."""
+    return StudentPOScore.objects.filter(score__lt=LOW_SCORE_THRESHOLD, student__role=User.Role.STUDENT)
 
 
 def sync_alerts():
@@ -21,7 +27,7 @@ def sync_alerts():
     with transaction.atomic():
         low_scores = {
             (s.student_id, s.program_outcome_id): s.score
-            for s in StudentPOScore.objects.filter(score__lt=LOW_SCORE_THRESHOLD)
+            for s in low_student_scores()  # a user who is no longer a student loses their alerts
         }
         for alert in POAlert.objects.all():
             score = low_scores.pop((alert.student_id, alert.program_outcome_id), None)  # what is left needs a new alert
@@ -36,6 +42,28 @@ def sync_alerts():
             POAlert.objects.create(student_id=student_id, program_outcome_id=po_id, score=score)
             counts["created"] += 1
     return counts
+
+
+def low_score_students():
+    """Students with at least one PO below the threshold, for the department dashboard.
+
+    Read live from the cached scores, so the list is right even before anyone presses the send button.
+    Returns [{"student", "scores": [StudentPOScore by PO number], "emailed": bool}] sorted by name;
+    "emailed" is True when every one of those POs has an alert that has already been e-mailed.
+    """
+    low = (
+        low_student_scores()
+        .select_related("student", "program_outcome")
+        .order_by("student__last_name", "student__first_name", "student__username", "program_outcome__number")
+    )
+    mailed = set(POAlert.objects.filter(emailed_at__isnull=False).values_list("student_id", "program_outcome_id"))
+    rows = {}
+    for score in low:
+        row = rows.setdefault(score.student_id, {"student": score.student, "scores": [], "emailed": True})
+        row["scores"].append(score)
+        if (score.student_id, score.program_outcome_id) not in mailed:
+            row["emailed"] = False
+    return list(rows.values())
 
 
 def send_pending_alerts():

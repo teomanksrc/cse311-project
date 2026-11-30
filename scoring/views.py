@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 from django.contrib import messages
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce
@@ -6,9 +8,11 @@ from django.views.decorators.http import require_POST
 
 from accounts.models import User
 from accounts.permissions import role_required
-from curriculum.models import CourseOffering, ProgramOutcome
+from alerts.services import low_score_students
+from curriculum.models import CourseOffering, LOPOWeight, ProgramOutcome
 from grading.models import Enrollment, Grade
 from reporting.rules import LOW_SCORE_THRESHOLD
+from scoring import services
 from scoring.models import DepartmentPOStat, StudentLOScore, StudentPOScore
 from scoring.stats import refresh_department_stats
 
@@ -20,10 +24,48 @@ def to_float(value):
     return None if value is None else round(float(value), 1)
 
 
+def po_course_breakdown(student):
+    """{po_id: [{"course", "score", "share", "incomplete"}]}: which courses a PO score comes from.
+
+    Reads the cached LO scores and the LO->PO weights (two queries); the split itself is done by
+    services.po_breakdown, so it uses exactly the same weighted average as the stored PO score.
+    """
+    lo_results = {
+        s.learning_outcome_id: services.ScoreResult(s.score, s.is_incomplete)
+        for s in StudentLOScore.objects.filter(enrollment__student=student)
+    }
+    groups = defaultdict(lambda: defaultdict(list))  # po_id -> course -> [(lo_id, weight)]
+    links = LOPOWeight.objects.filter(learning_outcome__offering__enrollments__student=student).select_related(
+        "learning_outcome__offering__course"
+    )
+    for link in links:
+        course = link.learning_outcome.offering.course
+        groups[link.program_outcome_id][course].append((link.learning_outcome_id, link.weight))
+    return {
+        po_id: [
+            {
+                "course": course,
+                "score": to_float(result.score),
+                "share": round(share * 100),
+                "incomplete": result.is_incomplete,
+            }
+            for course, result, share in services.po_breakdown(by_course, lo_results)
+        ]
+        for po_id, by_course in groups.items()
+    }
+
+
+def breakdown_line(part):
+    """One line of the chart's hover box, e.g. 'CSE321 Data Systems: 90.0, 57% of this PO'."""
+    incomplete = " (incomplete)" if part["incomplete"] else ""
+    return f"{part['course'].code} {part['course'].name}: {part['score']}{incomplete}, {part['share']}% of this PO"
+
+
 @role_required(User.Role.STUDENT)
 def student_dashboard(request):
     """Shows only the logged-in student's own data; there is no student id in the URL."""
     scores = {s.program_outcome_id: s for s in StudentPOScore.objects.filter(student=request.user)}
+    breakdown = po_course_breakdown(request.user)
     profile = []
     for po in ProgramOutcome.objects.all():
         score = scores.get(po.id)
@@ -32,6 +74,7 @@ def student_dashboard(request):
                 "po": po,
                 "score": to_float(score.score) if score else None,
                 "incomplete": bool(score and score.is_incomplete),
+                "courses": breakdown.get(po.id, []),
             }
         )
 
@@ -70,6 +113,9 @@ def student_dashboard(request):
     chart = {
         "labels": [f"PO{row['po'].number}" for row in profile],
         "scores": [row["score"] for row in profile],
+        # Shown when the student hovers over a bar (see _bar_chart.html).
+        "names": [row["po"].short_name for row in profile],
+        "details": [[breakdown_line(c) for c in row["courses"]] for row in profile],
     }
     return render(
         request,
@@ -93,7 +139,13 @@ def department_dashboard(request):
         for s in stats
     ]
     chart = {"labels": [f"PO{r['po'].number}" for r in rows], "scores": [r["average"] for r in rows]}
-    return render(request, "scoring/department_dashboard.html", {"rows": rows, "chart": chart})
+    context = {
+        "rows": rows,
+        "chart": chart,
+        "low_students": low_score_students(),
+        "threshold": LOW_SCORE_THRESHOLD,
+    }
+    return render(request, "scoring/department_dashboard.html", context)
 
 
 @require_POST

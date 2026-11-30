@@ -1,4 +1,8 @@
-{# Expects: chart (labels, scores) and chart_label. Renders a Chart.js bar chart. #}
+{% comment %}
+Expects: chart (labels, scores) and chart_label. Renders a Chart.js bar chart.
+Optional: chart.names (a line under each bar's title in the hover box) and
+chart.details (a list of extra lines per bar, shown in the hover box).
+{% endcomment %}
 {{ chart|json_script:"chart-data" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script>
@@ -9,6 +13,20 @@
       labels: data.labels,
       datasets: [{ label: "{{ chart_label }}", data: data.scores, backgroundColor: "#2a7ab9" }],
     },
-    options: { scales: { y: { min: 0, max: 100 } }, plugins: { legend: { display: false } } },
+    options: {
+      scales: { y: { min: 0, max: 100 } },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            afterTitle: (items) => (data.names ? data.names[items[0].dataIndex] : ""),
+            afterBody: (items) => {
+              const lines = data.details ? data.details[items[0].dataIndex] : [];
+              return lines && lines.length ? ["", "From your courses:", ...lines] : [];
+            },
+          },
+        },
+      },
+    },
   });
 </script>

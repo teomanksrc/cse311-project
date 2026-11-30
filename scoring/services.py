@@ -74,3 +74,21 @@ def compute_po_score(lo_weights, lo_results):
         return None
     inherited_incomplete = any(lo_results[key].is_incomplete for key, _ in lo_weights if key in lo_results)
     return ScoreResult(score=result.score, is_incomplete=result.is_incomplete or inherited_incomplete)
+
+
+def po_breakdown(lo_weights_by_group, lo_results):
+    """Split one PO score by group (e.g. by course), to explain where the score comes from.
+
+    lo_weights_by_group = {group: [(lo_key, weight)]}, lo_results = {lo_key: ScoreResult}.
+    Returns [(group, ScoreResult, share)], largest share first. ``share`` is the group's part of the
+    PO's total weight, counting only learning outcomes that have a score (exactly as compute_po_score
+    does), so sum(share * score) equals the PO score. Groups without any score are left out.
+    """
+    parts = []
+    for group, lo_weights in lo_weights_by_group.items():
+        result = compute_po_score(lo_weights, lo_results)
+        if result is not None:
+            weight = sum(check_weight(w) for key, w in lo_weights if key in lo_results)
+            parts.append((group, result, weight))
+    total = sum(weight for _, _, weight in parts)
+    return sorted(((group, result, weight / total) for group, result, weight in parts), key=lambda p: -p[2])

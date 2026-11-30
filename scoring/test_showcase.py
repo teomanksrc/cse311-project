@@ -55,6 +55,21 @@ class SeedShowcaseTests(TestCase):
         self.assertEqual(CourseOffering.objects.filter(term=TERM).count(), 6)
         self.assertEqual(Enrollment.objects.count(), 26 * 6)
 
+    def test_courses_are_spread_over_four_instructors(self):
+        teaching = dict(CourseOffering.objects.filter(term=TERM).values_list("course__code", "instructor__username"))
+        self.assertEqual(
+            teaching,
+            {
+                "CSE311": "instructor",
+                "CSE321": "instructor",
+                "CSE491": "instructor",
+                "MAT241": "instructor1",
+                "CSE403": "instructor2",
+                "ENG301": "instructor3",
+            },
+        )
+        self.assertEqual(User.objects.filter(role=User.Role.INSTRUCTOR).count(), 4)
+
     def test_all_pos_are_covered(self):
         covered = set(
             LOPOWeight.objects.filter(learning_outcome__offering__term=TERM).values_list(
@@ -83,3 +98,4 @@ class SeedShowcaseTests(TestCase):
         call_command("seed_showcase", "--remove", verbosity=0)
         self.assertEqual(self.plain_counts, counts())
         self.assertEqual(set(po_scores("Batuhan", range(1, 12))), {1, 2, 3, 4, 5})
+        self.assertEqual(set(CourseOffering.objects.values_list("instructor__username", flat=True)), {"instructor"})

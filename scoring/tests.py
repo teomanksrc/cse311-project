@@ -97,3 +97,30 @@ class ValidationTests(SimpleTestCase):
         for bad in (-1, 100.5, 101):
             with self.assertRaises(ValueError):
                 services.compute_lo_score([("a", 1)], {"a": bad})
+
+
+class BreakdownTests(SimpleTestCase):
+    """po_breakdown explains a PO score per course; the parts add up to the PO score."""
+
+    R = services.ScoreResult
+
+    def test_two_courses_add_up_to_the_po_score(self):
+        lo_results = {"a1": self.R(Decimal("90")), "a2": self.R(Decimal("60")), "b1": self.R(Decimal("40"))}
+        groups = {"CSE311": [("a1", 2), ("a2", 1)], "MAT241": [("b1", 3)]}
+        parts = services.po_breakdown(groups, lo_results)
+        total = services.compute_po_score([w for g in groups.values() for w in g], lo_results).score
+        self.assertEqual([group for group, _, _ in parts], ["CSE311", "MAT241"])  # equal shares keep input order
+        self.assertEqual(parts[0][1].score, Decimal("80"))
+        self.assertEqual(parts[0][2], Decimal("0.5"))
+        self.assertEqual(sum(result.score * share for _, result, share in parts), total)
+
+    def test_largest_share_first_and_missing_scores_do_not_count(self):
+        lo_results = {"a1": self.R(Decimal("70")), "b1": self.R(Decimal("50"), is_incomplete=True)}
+        groups = {"A": [("a1", 1), ("a2", 4)], "B": [("b1", 3)], "C": [("c1", 5)]}
+        parts = services.po_breakdown(groups, lo_results)
+        self.assertEqual([(g, share) for g, _, share in parts], [("B", Decimal("0.75")), ("A", Decimal("0.25"))])
+        self.assertTrue(parts[0][1].is_incomplete)
+        self.assertTrue(parts[1][1].is_incomplete)  # A has an LO without a score
+
+    def test_nothing_scored(self):
+        self.assertEqual(services.po_breakdown({"A": [("a1", 1)]}, {}), [])

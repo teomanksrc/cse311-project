@@ -36,5 +36,27 @@
   {% endfor %}
   </tbody>
 </table>
+
+<h2 class="h5 mt-4 mb-3">Students with a PO below {{ threshold }}</h2>
+{% if low_students %}
+<table class="table table-bordered bg-white">
+  <thead class="table-light"><tr><th>Student</th><th>Student number</th><th>Low program outcomes</th><th>E-mail</th></tr></thead>
+  <tbody>
+  {% for row in low_students %}
+    <tr>
+      <td><a href="{% url 'reporting:student_report' row.student.id %}">{{ row.student }}</a></td>
+      <td>{{ row.student.student_number|default:"" }}</td>
+      <td>
+        {% for s in row.scores %}<span class="badge text-bg-danger me-1" title="{{ s.program_outcome.short_name }}{% if s.is_incomplete %} (some grades are missing){% endif %}">PO{{ s.program_outcome.number }}: {{ s.score|floatformat:1 }}{% if s.is_incomplete %}*{% endif %}</span>{% endfor %}
+      </td>
+      <td>{% if row.emailed %}<span class="badge text-bg-success">sent</span>{% else %}<span class="badge text-bg-secondary">not sent yet</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="small text-muted">* some grades are missing. "Not sent yet": press <em>Send low-score alerts</em> to e-mail these students.</p>
+{% else %}
+<p class="text-muted">No student has a program outcome below {{ threshold }}.</p>
+{% endif %}
 {% endblock %}
 {% block scripts %}{% include "scoring/_bar_chart.html" with chart_label="Average score" %}{% endblock %}

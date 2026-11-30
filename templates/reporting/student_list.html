@@ -7,7 +7,7 @@
   <tbody>
   {% for s in students %}
     <tr>
-      <td>{{ s }}</td>
+      <td>{{ s }}{% if s.low_pos %} <span class="badge text-bg-danger" title="Program outcomes below the alert threshold">{{ s.low_pos }} low PO{{ s.low_pos|pluralize }}</span>{% endif %}</td>
       <td>{{ s.student_number|default:"" }}</td>
       <td>{% if s.last_report %}{{ s.last_report|date:"Y-m-d H:i" }}{% else %}<span class="text-muted">none</span>{% endif %}</td>
       <td>
