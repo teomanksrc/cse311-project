@@ -8,13 +8,13 @@ Python 3.12, Django 5.2, PostgreSQL 16 (Docker), SQLite fallback, Bootstrap 5 + 
 openpyxl (XLSX import), pypdf (syllabus PDF), Gemini free tier through the standard library (no SDK), gunicorn + whitenoise in the Docker image.
 
 ## Layout
-- `config/` settings (env-driven, Postgres with automatic SQLite fallback), urls
-- `accounts/` custom `User` with `role` (ADMIN, HEAD, INSTRUCTOR, STUDENT), `permissions.role_required`
+- `config/` settings (env-driven, Postgres; SQLite fallback only with DEBUG=True, fail-fast with DEBUG=False), urls
+- `accounts/` custom `User` with `role` (ADMIN, HEAD, INSTRUCTOR, STUDENT), `permissions.role_required`; `User.save` sets is_staff/is_superuser from the role (Admin only), `User.clean` requires a student number for students only
 - `curriculum/` ProgramOutcome, Course, CourseOffering, LearningOutcome, Assessment, AssessmentLOWeight, LOPOWeight; instructor setup UI (LOs, assessments, both weight grids); `syllabus.py` (syllabus upload: AI proposes, instructor approves)
-- `grading/` Enrollment, Grade, instructor grade-entry views, `imports.py` (bulk grade import, CSV and XLSX)
-- `scoring/` `services.py` (pure math), `recompute.py` + `signals.py` (cache upkeep), cached StudentLOScore/StudentPOScore, `stats.py` (materialized view `scoring_department_po_stats`), student and department dashboards, PO coverage page, commands `seed_demo`, `seed_load`, `refresh_stats`, `db_stats`, `backup_db`, `restore_db`
+- `grading/` Enrollment, Grade, instructor grade-entry views, class overview page (read-only), `imports.py` (bulk grade import, CSV and XLSX)
+- `scoring/` `services.py` (pure math, incl. `po_breakdown`: which courses a PO score comes from), `recompute.py` + `signals.py` (cache upkeep), cached StudentLOScore/StudentPOScore, `stats.py` (materialized view `scoring_department_po_stats`), student and department dashboards, PO coverage page, commands `seed_demo`, `seed_load`, `refresh_stats`, `db_stats`, `backup_db`, `restore_db`
 - `reporting/` performance report: `rules.py` (pure rule-based summary), `llm.py` (the only Gemini client), stored `PerformanceReport`
-- `alerts/` `POAlert`, `services.py` (sync alerts with scores, e-mail the new ones), `send_alerts` command and dashboard button
+- `alerts/` `POAlert`, `services.py` (sync alerts with scores, e-mail the new ones, `low_score_students` for the head's table), `send_alerts` command and dashboard button
 - `templates/`, `docs/` (Mermaid diagrams, design decisions, backlog, performance, scalability), `reports/` (course report)
 - `Dockerfile`, `.github/workflows/ci.yml` (tests + ruff), `cd.yml` (after CI passes on `main`, publishes the image to ghcr.io)
 - `PLAN.md` local working notes (git-ignored, not in the repository): progress, decisions, what is still to do
@@ -45,6 +45,7 @@ On this Windows machine use `.\.venv\Scripts\python` if the venv is not activate
 - Syllabus upload and bulk import: model output and uploaded files are untrusted input. Apply only adds, never overwrites or deletes. Import is all or nothing.
 - Materialized view: never refreshed inside a recompute or a signal (deadlock risk with the student row locks); refresh after the writing transaction commits. The department dashboard can be stale after an admin-site edit until the next refresh.
 - Alerts: e-mail is never sent from signals or the recompute; `sync_alerts` + `send_pending_alerts` run from the command or the button. Each alert is mailed once (`emailed_at`).
+- Admin site: cached scores and alerts are view-only (`scoring.admin.ReadOnlyAdmin`), reports cannot be added or edited; change a grade instead. An offering's instructor must have the instructor role, an enrollment's student the student role (`limit_choices_to`).
 - Add an index only where a real query plan justifies it (`docs/performance.md`). Load tests use the scratch database `po_system_perf`, never `po_system`.
 
 ## Git

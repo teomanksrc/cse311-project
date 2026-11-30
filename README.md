@@ -23,8 +23,8 @@ copy .env.example .env
 # Option A: PostgreSQL (recommended)
 docker compose up -d --wait
 
-# Option B: no Docker. Set USE_SQLITE=True in .env (or just skip Docker:
-# if PostgreSQL is not reachable the app falls back to SQLite automatically).
+# Option B: no Docker. Set USE_SQLITE=True in .env (or just skip Docker: in development,
+# DJANGO_DEBUG=True, the app falls back to SQLite automatically if PostgreSQL is not reachable).
 
 python manage.py migrate
 python manage.py seed_demo
@@ -39,6 +39,10 @@ Open http://127.0.0.1:8000/ and log in:
 | `instructor` | Instructor | Grade entry for own courses |
 | `head` | Department Head | Department averages per PO |
 | `admin` | Admin | Department view + `/admin/` |
+
+After `seed_showcase` (the bigger demo, see below) there are also 24 more students and three more instructors:
+`instructor` teaches CSE311, CSE321 and CSE491; `instructor1` MAT241; `instructor2` CSE403; `instructor3` ENG301.
+Every demo login uses the password `1234`.
 
 If PowerShell blocks `Activate.ps1`, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or call `.\.venv\Scripts\python` directly.
 
@@ -75,7 +79,7 @@ The database is not in the repository, so a new machine starts empty. Two ways t
 **A. Rebuild it (recommended).** `seed_showcase` produces exactly the same data on every machine.
 
 1. Start Docker Desktop, then follow the setup steps above for that platform up to `python manage.py migrate`.
-2. Run `python manage.py seed_showcase` instead of `seed_demo` (26 students, 6 courses, all 11 POs; takes about half a minute).
+2. Run `python manage.py seed_showcase` instead of `seed_demo` (26 students, 6 courses, 4 instructors, all 11 POs; takes about half a minute).
 3. Copy the `GEMINI_API_KEY` line from the old machine's `.env` into the new `.env`. Without it the AI commentary and syllabus upload are off; everything else works.
 4. Run `python manage.py runserver`, log in as a few students and open "My report" once, so the AI reports are generated before the presentation (the free tier can be slow).
 
@@ -93,7 +97,7 @@ Before presenting: start Docker **before** `runserver`, check the internet conne
 
 Notes for both platforms:
 - The database is not part of the repository. Every machine starts empty and `seed_demo` creates the demo data. Changes made in one machine's database do not appear on another.
-- If PostgreSQL is not reachable, the app silently falls back to SQLite (a warning is printed when the server starts). Start Docker **before** `runserver`, otherwise you may be looking at a different database than you expect.
+- In development (`DJANGO_DEBUG=True`), if PostgreSQL is not reachable the app falls back to SQLite (a warning is printed when the server starts). Start Docker **before** `runserver`, otherwise you may be looking at a different database than you expect. With `DJANGO_DEBUG=False` there is no fallback: the app stops with an error instead (set `USE_SQLITE=True` if you really want SQLite).
 - Bootstrap and Chart.js are loaded from a CDN, so the pages need an internet connection.
 - `admin` sees an "Admin panel" button in the top bar; it opens `/admin/`, where courses, learning outcomes, weights and grades can be edited.
 
@@ -103,7 +107,7 @@ Notes for both platforms:
 python manage.py test        # all tests
 ruff check . ; ruff format . # lint + format
 python manage.py seed_demo   # reset demo data (safe to repeat)
-python manage.py seed_showcase   # bigger demo: 26 students, 6 courses, all 11 POs (safe to repeat)
+python manage.py seed_showcase   # bigger demo: 26 students, 6 courses, 4 instructors, all 11 POs (safe to repeat)
 python manage.py seed_showcase --remove   # back to plain seed_demo data
 docker compose down          # stop PostgreSQL (data is kept in a volume)
 ```
@@ -126,7 +130,7 @@ docker exec po-app python manage.py migrate      # deliberate step, run once per
 docker exec po-app python manage.py seed_demo    # optional demo data
 ```
 
-Then open http://localhost:8000/. If PostgreSQL is not reachable the app falls back to SQLite inside the container (see the notes above), so check `POSTGRES_HOST`. To build the image locally instead: `docker build -t po-system .`
+Then open http://localhost:8000/. With `DJANGO_DEBUG=False` the container refuses to start if PostgreSQL is not reachable (no SQLite fallback in production), so check `POSTGRES_HOST` and `docker logs po-app`. To build the image locally instead: `docker build -t po-system .`
 
 ## Documentation
 
