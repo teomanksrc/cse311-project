@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.db import transaction
+from django.db.models import Avg
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from openpyxl import Workbook
@@ -9,6 +10,8 @@ from accounts.permissions import role_required
 from curriculum.models import Assessment, CourseOffering
 from grading.imports import MAX_FILE_SIZE, parse_score, read_rows, validate_import
 from grading.models import Enrollment, Grade
+from reporting.rules import LOW_SCORE_THRESHOLD
+from scoring.models import StudentLOScore
 from scoring.stats import refresh_department_stats
 
 
@@ -71,6 +74,63 @@ def enter_grades(request, assessment_id):
 
 def get_own_offering(request, offering_id):
     return get_object_or_404(CourseOffering.objects.select_related("course"), pk=offering_id, instructor=request.user)
+
+
+@role_required(User.Role.INSTRUCTOR)
+def offering_overview(request, offering_id):
+    """Read-only class overview: every student's grades and LO scores in one table, with class averages."""
+    offering = get_own_offering(request, offering_id)
+    assessments = list(offering.assessments.all())
+    los = list(offering.learning_outcomes.order_by("code"))
+    enrollments = (
+        Enrollment.objects.filter(offering=offering)
+        .select_related("student")
+        .order_by("student__last_name", "student__first_name", "student__username")
+    )
+    # Three queries for the whole table: grades, LO scores, and the averages below.
+    grades = {(g.enrollment_id, g.assessment_id): g.score for g in Grade.objects.filter(assessment__offering=offering)}
+    lo_scores = {
+        (s.enrollment_id, s.learning_outcome_id): s
+        for s in StudentLOScore.objects.filter(learning_outcome__offering=offering)
+    }
+    rows = []
+    for enrollment in enrollments:
+        row_los = [lo_scores.get((enrollment.id, lo.id)) for lo in los]
+        rows.append(
+            {
+                "student": enrollment.student,
+                "grades": [grades.get((enrollment.id, a.id)) for a in assessments],
+                "lo_scores": row_los,
+                "low": any(s is not None and s.score < LOW_SCORE_THRESHOLD for s in row_los),
+            }
+        )
+
+    # Class averages come from the database (plain AVG over the stored grades and cached LO scores).
+    grade_avg = dict(
+        Grade.objects.filter(assessment__offering=offering).values_list("assessment_id").annotate(Avg("score"))
+    )
+    lo_avg = dict(
+        StudentLOScore.objects.filter(learning_outcome__offering=offering)
+        .values_list("learning_outcome_id")
+        .annotate(Avg("score"))
+    )
+    lo_averages = [lo_avg.get(lo.id) for lo in los]
+    context = {
+        "offering": offering,
+        "assessments": assessments,
+        "los": los,
+        "rows": rows,
+        "grade_averages": [grade_avg.get(a.id) for a in assessments],
+        "lo_averages": lo_averages,
+        "missing_grades": len(rows) * len(assessments) - len(grades),
+        "low_students": sum(row["low"] for row in rows),
+        "threshold": LOW_SCORE_THRESHOLD,
+        "chart": {
+            "labels": [lo.code for lo in los],
+            "scores": [None if avg is None else round(float(avg), 1) for avg in lo_averages],
+        },
+    }
+    return render(request, "grading/offering_overview.html", context)
 
 
 def enrolled_students(offering):

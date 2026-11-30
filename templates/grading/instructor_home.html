@@ -6,7 +6,9 @@
 <div class="card shadow-sm mb-3">
   <div class="card-header fw-semibold">{{ offering.course.code }} &ndash; {{ offering.course.name }} <span class="text-muted">({{ offering.term }})</span>
     <span class="float-end">
+      <a class="btn btn-sm btn-outline-primary" href="{% url 'grading:offering_overview' offering.id %}">Class overview</a>
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'curriculum:offering_setup' offering.id %}">Setup</a>
+      <a class="btn btn-sm btn-outline-secondary" href="{% url 'curriculum:syllabus_upload' offering.id %}">Upload syllabus</a>
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'grading:import_grades' offering.id %}">Import grades</a>
     </span>
   </div>

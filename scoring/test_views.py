@@ -168,6 +168,43 @@ class CourseBreakdownTests(ViewTestBase):
         self.assertNotContains(response, "XYZ101")
 
 
+class NavigationTests(ViewTestBase):
+    """The top bar shows each role its own pages, and highlights the current one."""
+
+    LINKS = {
+        "student": ["scoring:student_dashboard", "reporting:my_report"],
+        "instructor": ["grading:instructor_home"],
+        "head": ["scoring:department_dashboard", "scoring:po_coverage", "reporting:student_list"],
+    }
+
+    def nav(self, username, page):
+        self.login(username)
+        html = self.client.get(reverse(page)).content.decode()
+        return html.split('id="main-nav"')[1].split("</ul>")[0]
+
+    def test_each_role_sees_only_its_own_links(self):
+        for username, role, page in [
+            ("Batuhan", "student", "scoring:student_dashboard"),
+            ("instructor", "instructor", "grading:instructor_home"),
+            ("head", "head", "scoring:department_dashboard"),
+            ("admin", "head", "scoring:department_dashboard"),
+        ]:
+            nav = self.nav(username, page)
+            for other_role, names in self.LINKS.items():
+                for name in names:
+                    present = f'href="{reverse(name)}"' in nav
+                    self.assertEqual(present, other_role == role, f"{username}: {name}")
+
+    def test_current_page_is_active(self):
+        nav = self.nav("head", "scoring:po_coverage")
+        self.assertIn(f'nav-link active" href="{reverse("scoring:po_coverage")}"', nav)
+        self.assertNotIn(f'nav-link active" href="{reverse("scoring:department_dashboard")}"', nav)
+
+    def test_login_page_has_no_menu(self):
+        response = self.client.get(reverse("accounts:login"))
+        self.assertNotContains(response, 'id="main-nav"')
+
+
 class TemplateCommentTests(SimpleTestCase):
     def test_single_line_comments_close_on_the_same_line(self):
         """A {# ... #} comment spread over several lines is not a comment: Django prints it on the page."""

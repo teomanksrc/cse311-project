@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Class overview{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h1 class="h3 mb-0">{{ offering.course.code }} &ndash; {{ offering.course.name }} <span class="text-muted h5">({{ offering.term }})</span></h1>
+  <div class="d-flex gap-2">
+    <a class="btn btn-outline-secondary" href="{% url 'grading:import_grades' offering.id %}">Import grades</a>
+    <a class="btn btn-outline-secondary" href="{% url 'grading:instructor_home' %}">My courses</a>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-4"><div class="card shadow-sm"><div class="card-body">
+    <div class="text-muted small">Students</div><div class="fs-3 fw-semibold">{{ rows|length }}</div>
+  </div></div></div>
+  <div class="col-md-4"><div class="card shadow-sm"><div class="card-body">
+    <div class="text-muted small">Grades not entered yet (NG)</div><div class="fs-3 fw-semibold">{{ missing_grades }}</div>
+  </div></div></div>
+  <div class="col-md-4"><div class="card shadow-sm"><div class="card-body">
+    <div class="text-muted small">Students with a learning outcome below {{ threshold }}</div>
+    <div class="fs-3 fw-semibold{% if low_students %} text-danger{% endif %}">{{ low_students }}</div>
+  </div></div></div>
+</div>
+
+{% if los %}
+<div class="card shadow-sm mb-4">
+  <div class="card-body">
+    <h2 class="h6">Class average per learning outcome</h2>
+    <canvas id="po-chart" height="70"></canvas>
+  </div>
+</div>
+{% endif %}
+
+{% if rows %}
+<div class="table-responsive">
+<table class="table table-bordered table-sm bg-white align-middle">
+  <thead class="table-light">
+    <tr>
+      <th rowspan="2">Student</th><th rowspan="2">Student number</th>
+      {% if assessments %}<th colspan="{{ assessments|length }}" class="text-center">Grades</th>{% endif %}
+      {% if los %}<th colspan="{{ los|length }}" class="text-center">Learning outcome scores</th>{% endif %}
+    </tr>
+    <tr>
+      {% for a in assessments %}<th class="text-end">{{ a.name }}</th>{% endfor %}
+      {% for lo in los %}<th class="text-end" title="{{ lo.description }}">{{ lo.code }}</th>{% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+  {% for row in rows %}
+    <tr{% if row.low %} class="table-danger"{% endif %}>
+      <td>{{ row.student.get_full_name|default:row.student.username }}</td>
+      <td>{{ row.student.student_number|default:"" }}</td>
+      {% for score in row.grades %}
+      <td class="text-end">{% if score is None %}<span class="badge text-bg-secondary" title="Not graded yet">NG</span>{% else %}<span{% if score < threshold %} class="text-danger fw-semibold"{% endif %}>{{ score|floatformat:"-1" }}</span>{% endif %}</td>
+      {% endfor %}
+      {% for s in row.lo_scores %}
+      <td class="text-end">{% if s is None %}<span class="text-muted">&ndash;</span>{% else %}<span{% if s.score < threshold %} class="text-danger fw-semibold"{% endif %}>{{ s.score|floatformat:1 }}</span>{% if s.is_incomplete %}<span class="text-warning" title="Some grades are missing">*</span>{% endif %}{% endif %}</td>
+      {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot class="table-light fw-semibold">
+    <tr>
+      <td colspan="2">Class average</td>
+      {% for avg in grade_averages %}<td class="text-end">{% if avg is None %}&ndash;{% else %}{{ avg|floatformat:1 }}{% endif %}</td>{% endfor %}
+      {% for avg in lo_averages %}<td class="text-end">{% if avg is None %}&ndash;{% else %}{{ avg|floatformat:1 }}{% endif %}</td>{% endfor %}
+    </tr>
+  </tfoot>
+</table>
+</div>
+<p class="small text-muted">Red: below {{ threshold }}. Highlighted rows have at least one learning outcome below {{ threshold }}.
+NG = not graded yet; * = learning outcome score calculated without the missing grades.</p>
+{% else %}
+<p class="text-muted">No students are enrolled in this course yet.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if los %}{% include "scoring/_bar_chart.html" with chart_label="Class average" %}{% endif %}{% endblock %}
