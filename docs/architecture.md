@@ -31,6 +31,8 @@ flowchart LR
 
     GH[GitHub repository] --> CI[GitHub Actions CI<br/>ruff, migration check, tests on PostgreSQL]
     CI --> CD[CD: Docker image<br/>published to ghcr.io]
+    CD -- deploy hook --> RENDER[Render web service<br/>live demo, free plan]
+    RENDER --> NEON[(Neon PostgreSQL<br/>production database)]
 
     S & I & H --> B --> Django
     A & C & G & SC & RP & AL --> DB
@@ -96,5 +98,6 @@ the report still has its rule-based summary.
 ## Delivery
 
 GitHub Actions CI runs ruff, a migration check and the test suite on PostgreSQL. After CI passes on `main`, the CD
-workflow builds the Docker image (gunicorn + WhiteNoise) and publishes it to ghcr.io. There is no deployed production
-server; migrations are run on purpose by whoever starts the container.
+workflow builds the Docker image (gunicorn + WhiteNoise), publishes it to ghcr.io and calls Render's deploy hook, so the
+live demo on Render runs exactly that image against a Neon PostgreSQL database. Migrations are run on purpose by a
+team member before a release, never by the container or the deploy step.

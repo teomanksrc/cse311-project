@@ -1,14 +1,14 @@
 name: CD
 
-# Continuous delivery: after CI has passed on main, build the Docker image
-# and publish it to the GitHub Container Registry (ghcr.io).
+# Continuous delivery: after CI has passed on main, build the Docker image,
+# publish it to the GitHub Container Registry (ghcr.io) and deploy it to Render.
 on:
   workflow_run:
     workflows: ["CI"]   # the name of the CI workflow in ci.yml
     types: [completed]
   workflow_dispatch:    # manual run from the Actions tab
 
-# Least privilege: read the code, write the package. No other secrets are used.
+# Least privilege: read the code, write the package. The only other secret is Render's deploy hook URL.
 permissions:
   contents: read
   packages: write
@@ -23,11 +23,16 @@ jobs:
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main')
 
+    env:
+      # Repository secret set in GitHub (Settings > Secrets and variables > Actions). Empty: no deploy step.
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
     steps:
       # Check out exactly the commit that CI tested (not whatever main is now).
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ env.SHA }}
 
       # Image names on ghcr.io must be lowercase, so convert owner/repo to lowercase.
       - name: Compute image name
@@ -48,4 +53,10 @@ jobs:
           push: true
           tags: |
             ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ github.event.workflow_run.head_sha || github.sha }}
+            ${{ env.IMAGE }}:${{ env.SHA }}
+
+      # Ask Render to run exactly this image (the SHA tag, not "latest").
+      # Migrations are not run here: apply them to the production database first (see README, Deployment).
+      - name: Deploy to Render
+        if: env.RENDER_DEPLOY_HOOK_URL != ''
+        run: curl --fail --silent --show-error --get --data-urlencode "imgURL=${IMAGE}:${SHA}" "$RENDER_DEPLOY_HOOK_URL" > /dev/null
