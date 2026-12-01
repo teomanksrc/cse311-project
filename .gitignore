@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 .env
+.env.*
+!.env.example
 db.sqlite3
 .ruff_cache/
 .pytest_cache/

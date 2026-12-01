@@ -4,11 +4,17 @@
 
 Demo logins (password for all: 1234):
     admin / head / instructor / Batuhan / Ali
+
+The admin login gets DEMO_ADMIN_PASSWORD instead when it is set; with DJANGO_DEBUG=False it must be set
+(see config/settings.py), so a public deployment never has an admin with the shared demo password.
 """
 
 from decimal import Decimal
 
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from accounts.models import User
@@ -95,13 +101,27 @@ GRADES = {
 }
 
 
-def upsert_user(username, role, first_name, last_name, student_number=None):
+def admin_password():
+    """DEMO_ADMIN_PASSWORD if set (it must pass Django's password rules), else the demo password in development."""
+    password = settings.DEMO_ADMIN_PASSWORD
+    if not password:
+        if settings.DEMO_ADMIN_PASSWORD_REQUIRED:
+            raise CommandError("DJANGO_DEBUG=False: set DEMO_ADMIN_PASSWORD so the admin login gets a strong password.")
+        return DEMO_PASSWORD
+    try:
+        validate_password(password)
+    except ValidationError as error:
+        raise CommandError("DEMO_ADMIN_PASSWORD is too weak: " + " ".join(error.messages)) from None
+    return password
+
+
+def upsert_user(username, role, first_name, last_name, student_number=None, password=DEMO_PASSWORD):
     user, _ = User.objects.get_or_create(username=username)
     user.role = role
     user.first_name, user.last_name = first_name, last_name
     user.student_number = student_number
     user.email = f"{username}@example.com"  # is_staff / is_superuser follow the role (User.save)
-    user.set_password(DEMO_PASSWORD)
+    user.set_password(password)
     user.save()
     return user
 
@@ -110,12 +130,13 @@ class Command(BaseCommand):
     help = "Create demo data: POs, courses, weights, users and grades (idempotent)."
 
     def handle(self, *args, **options):
+        self.admin_password = admin_password()  # checked before anything is written
         self.seed(options)
         refresh_department_stats()  # after the commit, see scoring/stats.py
 
     @transaction.atomic
     def seed(self, options):
-        upsert_user("admin", User.Role.ADMIN, "System", "Admin")
+        upsert_user("admin", User.Role.ADMIN, "System", "Admin", password=self.admin_password)
         upsert_user("head", User.Role.HEAD, "Head", "Of Department")
         instructor = upsert_user("instructor", User.Role.INSTRUCTOR, "Ahmet", "Instructor")
         students = {
@@ -167,6 +188,7 @@ class Command(BaseCommand):
         if options["verbosity"] > 0:
             self.stdout.write(
                 self.style.SUCCESS(
-                    f"Demo data ready. Log in with any of admin/head/instructor/Batuhan/Ali, password: {DEMO_PASSWORD}"
+                    f"Demo data ready. Log in with any of head/instructor/Batuhan/Ali, password: {DEMO_PASSWORD}; "
+                    + ("admin: DEMO_ADMIN_PASSWORD" if settings.DEMO_ADMIN_PASSWORD else f"admin: {DEMO_PASSWORD}")
                 )
             )

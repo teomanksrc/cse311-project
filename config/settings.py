@@ -20,9 +20,40 @@ def env_bool(name, default=False):
     return os.environ.get(name, str(default)).strip().lower() in ("1", "true", "yes", "on")
 
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "django-insecure-dev-only-change-me")
+def env_list(name, default=""):
+    return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
+
+
+DEV_SECRET_KEY = "django-insecure-dev-only-change-me"
+
+
+def check_secret_key(key, debug):
+    """Production (DEBUG=False) refuses a missing, default or weak key; the rule is Django's own deploy check."""
+    if debug:
+        return key
+    if not key or key.startswith("django-insecure-") or len(key) < 50 or len(set(key)) < 5:
+        raise ImproperlyConfigured(
+            "DJANGO_DEBUG=False needs a strong DJANGO_SECRET_KEY (at least 50 random characters). Generate one with: "
+            'python -c "import secrets; print(secrets.token_urlsafe(50))"'
+        )
+    return key
+
+
 DEBUG = env_bool("DJANGO_DEBUG", True)
-ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h]
+SECRET_KEY = check_secret_key(os.environ.get("DJANGO_SECRET_KEY", DEV_SECRET_KEY), DEBUG)
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
+# Only needed for origins other than the site's own host (e.g. a custom domain): "https://example.org,..."
+CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+
+# Behind a platform that terminates HTTPS (Render): trust its X-Forwarded-Proto header so Django knows the
+# request was HTTPS (otherwise login POSTs fail the CSRF origin check), and only send cookies over HTTPS.
+# Off by default: without such a proxy in front, a client could fake the header.
+if env_bool("DJANGO_SECURE_PROXY", False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 3600  # short on purpose: the domain is the platform's, not ours
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -118,6 +149,8 @@ if USE_POSTGRES:
             "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "po_password"),
             "HOST": DB_HOST,
             "PORT": DB_PORT,
+            # Hosted databases (Neon) need POSTGRES_SSLMODE=require; empty keeps the libpq default.
+            "OPTIONS": {"sslmode": os.environ["POSTGRES_SSLMODE"]} if os.environ.get("POSTGRES_SSLMODE") else {},
         }
     }
 else:
@@ -149,6 +182,11 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Optional AI features (report commentary, syllabus parsing). Empty key = AI switched off.
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-lite-latest").strip()
+
+# Password that seed_demo gives the "admin" login. Empty: the shared demo password (1234), which only
+# development allows; with DJANGO_DEBUG=False seed_demo refuses, so a public site never has a known admin password.
+DEMO_ADMIN_PASSWORD = os.environ.get("DEMO_ADMIN_PASSWORD", "").strip()
+DEMO_ADMIN_PASSWORD_REQUIRED = not DEBUG
 
 LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "home"
