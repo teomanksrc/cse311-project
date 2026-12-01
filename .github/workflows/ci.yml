@@ -24,7 +24,8 @@ jobs:
           --health-retries 10
 
     env:
-      # Not secrets: CI runs with DEBUG=False like production, which needs a long key and an admin password.
+      # Not secrets. CI runs with DEBUG=False like production, which needs
+      # a long secret key and an admin password for seed_demo.
       DJANGO_SECRET_KEY: ci-only-not-secret-0123456789-abcdefghijklmnopqrstuvwxyz
       DJANGO_DEBUG: "False"
       DEMO_ADMIN_PASSWORD: ci-only-admin-Passphrase-42
