@@ -24,8 +24,10 @@ jobs:
           --health-retries 10
 
     env:
-      DJANGO_SECRET_KEY: ci-secret-key
+      # Not secrets: CI runs with DEBUG=False like production, which needs a long key and an admin password.
+      DJANGO_SECRET_KEY: ci-only-not-secret-0123456789-abcdefghijklmnopqrstuvwxyz
       DJANGO_DEBUG: "False"
+      DEMO_ADMIN_PASSWORD: ci-only-admin-Passphrase-42
       USE_SQLITE: "False"
       POSTGRES_DB: po_system
       POSTGRES_USER: po_user

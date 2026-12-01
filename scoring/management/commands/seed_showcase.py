@@ -182,7 +182,7 @@ class Command(BaseCommand):
                 message = (
                     f"Showcase data ready: {students} students, {courses} courses, "
                     f"instructors: instructor (CSE311, CSE321, CSE491), instructor1 (MAT241), "
-                    f"instructor2 (CSE403), instructor3 (ENG301). Every login uses the demo password: {DEMO_PASSWORD}"
+                    f"instructor2 (CSE403), instructor3 (ENG301). These logins use the demo password: {DEMO_PASSWORD}"
                 )
             self.stdout.write(self.style.SUCCESS(message))
 
