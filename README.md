@@ -114,20 +114,53 @@ docker compose down          # stop PostgreSQL (data is kept in a volume)
 
 ## Deployment / CD
 
+Live demo: **https://cse311-cloudsystem.onrender.com**. It runs on free plans, so after 15 minutes without visitors
+the server sleeps and the first page takes about a minute to load. Open it once a few minutes before a presentation.
+
 Two GitHub Actions workflows live in `.github/workflows/`:
 
 - `ci.yml` (CI): on every push and pull request it runs ruff, the migration check and the tests on PostgreSQL.
-- `cd.yml` (CD): when CI has finished successfully for a push to `main`, it checks out that exact commit, builds the `Dockerfile` and pushes the image to the GitHub Container Registry as `ghcr.io/teomanksrc/cse311-project` with two tags: `latest` and the commit SHA. It only uses the built-in `GITHUB_TOKEN`. It can also be started by hand from the Actions tab. Delivery stops at the published image; no server is deployed to yet.
+- `cd.yml` (CD): when CI has finished successfully for a push to `main`, it checks out that exact commit, builds the `Dockerfile` and pushes the image to the GitHub Container Registry as `ghcr.io/teomanksrc/cse311-project` with two tags: `latest` and the commit SHA. Then, if the repository secret `RENDER_DEPLOY_HOOK_URL` is set, it asks Render to run exactly that image (the SHA tag). It can also be started by hand from the Actions tab.
+
+### Hosting: Render + Neon
+
+| Part | Service (free plan, no card) | Notes |
+|---|---|---|
+| App | Render web service, "Existing Image" `ghcr.io/teomanksrc/cse311-project:latest`, Frankfurt | HTTPS and the `onrender.com` address come from Render; sleeps after 15 minutes idle |
+| Database | Neon PostgreSQL, Frankfurt, direct connection (pooling off) | Render's own free PostgreSQL is deleted after 30 days, so the data lives on Neon |
+
+Environment variables on Render: `DJANGO_DEBUG=False`, `DJANGO_SECURE_PROXY=True`,
+`DJANGO_ALLOWED_HOSTS=cse311-cloudsystem.onrender.com`, `DJANGO_SECRET_KEY`, `POSTGRES_HOST`, `POSTGRES_DB`,
+`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT=5432`, `POSTGRES_SSLMODE=require`, `PORT=8000`, `GEMINI_API_KEY`.
+Secrets are entered only in Render's settings and in a local `.env.deploy` file (git-ignored, not in the image); none
+are in the repository. With `DJANGO_DEBUG=False` the app refuses to start with a weak or missing secret key.
+
+Migrations and demo data are applied on purpose from a team member's machine, with the same image and `.env.deploy`
+(the same values as on Render, without quotes, plus `DEMO_ADMIN_PASSWORD`; `DJANGO_ALLOWED_HOSTS=localhost` is enough):
+
+```bash
+docker run --rm --env-file .env.deploy ghcr.io/teomanksrc/cse311-project:latest python manage.py migrate
+docker run --rm --env-file .env.deploy ghcr.io/teomanksrc/cse311-project:latest python manage.py seed_showcase   # also resets the demo data
+```
+
+When a change contains a migration, apply it this way before merging to `main`, so the new code never runs against
+the old schema. On the public site the `admin` login has its own strong password (`DEMO_ADMIN_PASSWORD`, known only
+to the team): with `DJANGO_DEBUG=False`, `seed_demo` refuses to run without one.
+
+To set up automatic deploys: Render > the service > Settings > Deploy Hook, copy the URL and save it in GitHub as the
+repository secret `RENDER_DEPLOY_HOOK_URL` (Settings > Secrets and variables > Actions).
+
+### Running the image yourself
 
 Run the published image against a PostgreSQL database (variables as in `.env.example`; the image has no `.env` and applies no migrations by itself):
 
 ```bash
 docker pull ghcr.io/teomanksrc/cse311-project:latest   # a private package needs: docker login ghcr.io
 
-docker run -d --name po-app -p 8000:8000   -e DJANGO_SECRET_KEY=<long-random-string>   -e DJANGO_DEBUG=False   -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1   -e POSTGRES_DB=po_system -e POSTGRES_USER=po_user -e POSTGRES_PASSWORD=po_password   -e POSTGRES_HOST=host.docker.internal -e POSTGRES_PORT=5432   ghcr.io/teomanksrc/cse311-project:latest
+docker run -d --name po-app -p 8000:8000   -e DJANGO_SECRET_KEY=<50+-random-characters>   -e DJANGO_DEBUG=False   -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1   -e POSTGRES_DB=po_system -e POSTGRES_USER=po_user -e POSTGRES_PASSWORD=po_password   -e POSTGRES_HOST=host.docker.internal -e POSTGRES_PORT=5432   ghcr.io/teomanksrc/cse311-project:latest
 
 docker exec po-app python manage.py migrate      # deliberate step, run once per release
-docker exec po-app python manage.py seed_demo    # optional demo data
+docker exec -e DEMO_ADMIN_PASSWORD=<strong-password> po-app python manage.py seed_demo    # optional demo data
 ```
 
 Then open http://localhost:8000/. With `DJANGO_DEBUG=False` the container refuses to start if PostgreSQL is not reachable (no SQLite fallback in production), so check `POSTGRES_HOST` and `docker logs po-app`. To build the image locally instead: `docker build -t po-system .`
@@ -144,7 +177,7 @@ Built (state of 30 November 2026, ready for the final demo):
   grade entry, bulk CSV/XLSX import and a class overview.
 - Students: PO profile with a per-course breakdown, NG markers, low-score warning and a performance report with AI commentary.
 - Department head: PO averages (materialized view), PO coverage, students with a low PO, low-score e-mails.
-- Data systems and delivery: index review, backups, fail-fast without PostgreSQL in production, CI on PostgreSQL, CD to ghcr.io.
+- Data systems and delivery: index review, backups, fail-fast without PostgreSQL in production, CI on PostgreSQL, CD to ghcr.io and a live deployment on Render + Neon.
 
 Not built: partitioning and replication are a written plan only (`docs/scalability.md`). A real OBS/LMS integration,
 Redis and dashboard filters were dropped.
