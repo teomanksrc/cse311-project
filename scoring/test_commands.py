@@ -112,7 +112,11 @@ class BackupRestoreTests(TestCase):
             call_command("restore_db", str(dump), "--yes", stdout=StringIO())
         command = run.call_args.args[0]
         self.assertEqual(command[:5], ["docker", "compose", "exec", "-T", "db"])
-        self.assertIn("pg_restore", command)
+        script = command[-1]
+        # All or nothing: one transaction, committed only when pg_restore succeeded.
+        self.assertIn("BEGIN; DROP SCHEMA public CASCADE", script)
+        self.assertIn("if pg_restore --no-owner -f -; then echo 'COMMIT;'", script)
+        self.assertIn("ON_ERROR_STOP=1", script)
 
     @skipUnless(IS_POSTGRES, "backup and restore are PostgreSQL features")
     def test_backup_writes_file_and_prints_path(self):

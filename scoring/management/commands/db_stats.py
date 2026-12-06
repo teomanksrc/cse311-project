@@ -19,11 +19,14 @@ class Command(BaseCommand):
             line = [table, str(model._default_manager.count()), str(len(model._meta.local_concrete_fields))]
             if postgres:
                 with connection.cursor() as cursor:
+                    # The parent of a partitioned table (grading_grade) stores nothing; its partitions do.
+                    # pg_partition_tree lists them (and returns no rows for an ordinary table, hence the UNION).
                     cursor.execute(
-                        "SELECT pg_size_pretty(pg_relation_size(%s::regclass)),"
-                        " pg_size_pretty(pg_indexes_size(%s::regclass)),"
-                        " pg_size_pretty(pg_total_relation_size(%s::regclass))",
-                        [table, table, table],
+                        "SELECT pg_size_pretty(sum(pg_relation_size(relid))),"
+                        " pg_size_pretty(sum(pg_indexes_size(relid))),"
+                        " pg_size_pretty(sum(pg_total_relation_size(relid)))"
+                        " FROM (SELECT relid FROM pg_partition_tree(%s::regclass) UNION SELECT %s::regclass) AS t",
+                        [table, table],
                     )
                     line += list(cursor.fetchone())
             lines.append(line)
