@@ -5,6 +5,7 @@ All environment-specific values come from environment variables (see .env.exampl
 
 import os
 import socket
+import sys
 import warnings
 from pathlib import Path
 
@@ -153,6 +154,16 @@ if USE_POSTGRES:
             "OPTIONS": {"sslmode": os.environ["POSTGRES_SSLMODE"]} if os.environ.get("POSTGRES_SSLMODE") else {},
         }
     }
+    # Optional read replica (docker compose --profile replica, see docs/scalability.md). Read-only pages
+    # ask config.replica.read_db() which database to use. The test suite always runs on one database.
+    REPLICA_HOST = os.environ.get("POSTGRES_REPLICA_HOST", "").strip()
+    if REPLICA_HOST and sys.argv[1:2] != ["test"]:
+        DATABASES["replica"] = {
+            **DATABASES["default"],
+            "HOST": REPLICA_HOST,
+            "PORT": int(os.environ.get("POSTGRES_REPLICA_PORT") or "5433"),  # the port docker-compose.yml publishes
+            "OPTIONS": {**DATABASES["default"]["OPTIONS"], "connect_timeout": 2},
+        }
 else:
     DATABASES = {
         "default": {

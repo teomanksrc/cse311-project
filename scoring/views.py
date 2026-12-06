@@ -9,6 +9,7 @@ from django.views.decorators.http import require_POST
 from accounts.models import User
 from accounts.permissions import role_required
 from alerts.services import low_score_students
+from config.replica import read_db
 from curriculum.models import CourseOffering, LOPOWeight, ProgramOutcome
 from grading.models import Enrollment, Grade
 from reporting.rules import LOW_SCORE_THRESHOLD
@@ -133,7 +134,10 @@ def student_dashboard(request):
 @role_required(User.Role.ADMIN, User.Role.HEAD)
 def department_dashboard(request):
     # Reads the (materialized) view; see scoring/stats.py for when it is refreshed.
-    stats = DepartmentPOStat.objects.select_related("program_outcome").order_by("program_outcome__number")
+    # Read-only page: served by the read replica when one is running (config/replica.py).
+    stats = (
+        DepartmentPOStat.objects.using(read_db()).select_related("program_outcome").order_by("program_outcome__number")
+    )
     rows = [
         {"po": s.program_outcome, "average": to_float(s.average), "students": s.students, "incomplete": s.incomplete}
         for s in stats
@@ -160,16 +164,21 @@ def refresh_department(request):
 @role_required(User.Role.ADMIN, User.Role.HEAD)
 def po_coverage(request):
     """Which POs are weakly covered by the syllabi? One annotated query for all POs."""
-    terms = list(CourseOffering.objects.order_by("-term").values_list("term", flat=True).distinct())
+    db = read_db()  # read-only page: the read replica when one is running
+    terms = list(CourseOffering.objects.using(db).order_by("-term").values_list("term", flat=True).distinct())
     term = request.GET.get("term", "")
     if term not in terms:
         term = ""
     in_term = Q(lo_weights__learning_outcome__offering__term=term) if term else Q()
-    pos = ProgramOutcome.objects.annotate(
-        offerings=Count("lo_weights__learning_outcome__offering", filter=in_term, distinct=True),
-        los=Count("lo_weights__learning_outcome", filter=in_term, distinct=True),
-        weight_sum=Coalesce(Sum("lo_weights__weight", filter=in_term), 0),
-    ).order_by("number")
+    pos = (
+        ProgramOutcome.objects.using(db)
+        .annotate(
+            offerings=Count("lo_weights__learning_outcome__offering", filter=in_term, distinct=True),
+            los=Count("lo_weights__learning_outcome", filter=in_term, distinct=True),
+            weight_sum=Coalesce(Sum("lo_weights__weight", filter=in_term), 0),
+        )
+        .order_by("number")
+    )
     rows = []
     for po in pos:
         if po.los == 0:

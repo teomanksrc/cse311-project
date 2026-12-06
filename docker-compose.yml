@@ -3,6 +3,9 @@ services:
     image: postgres:16
     container_name: po_system_db
     restart: unless-stopped
+    # Our pg_hba.conf = the image default + one line that lets the read replica stream the WAL.
+    # wal_keep_size: keep 256 MB of WAL so a replica that was stopped for a while can still catch up.
+    command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf", "-c", "wal_keep_size=256MB"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-po_system}
       POSTGRES_USER: ${POSTGRES_USER:-po_user}
@@ -11,6 +14,45 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - po_system_pgdata:/var/lib/postgresql/data
+      - ./docker/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-po_user} -d ${POSTGRES_DB:-po_system}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Optional read replica (hot standby), started only with: docker compose --profile replica up -d --wait
+  # Streaming replication: the primary sends its write-ahead log (WAL) and the replica replays it.
+  # Asynchronous (the default), so the replica can be a few milliseconds behind. See docs/scalability.md.
+  db-replica:
+    image: postgres:16
+    container_name: po_system_db_replica
+    profiles: ["replica"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PRIMARY_USER: ${POSTGRES_USER:-po_user}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-po_password}
+    # First start (empty volume): copy the primary with pg_basebackup. -R writes standby.signal and
+    # primary_conninfo, so PostgreSQL starts as a read-only standby that keeps streaming from "db".
+    entrypoint:
+      - bash
+      - -c
+      - |
+        set -e
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          echo "Empty data directory: copying the primary with pg_basebackup"
+          chown postgres:postgres "$$PGDATA"
+          chmod 700 "$$PGDATA"
+          gosu postgres pg_basebackup -h db -U "$$PRIMARY_USER" -D "$$PGDATA" -X stream -R
+        fi
+        exec gosu postgres postgres
+    ports:
+      - "127.0.0.1:${POSTGRES_REPLICA_PORT:-5433}:5432"  # this computer only
+    volumes:
+      - po_system_replica_pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-po_user} -d ${POSTGRES_DB:-po_system}"]
       interval: 5s
@@ -19,3 +61,4 @@ services:
 
 volumes:
   po_system_pgdata:
+  po_system_replica_pgdata:

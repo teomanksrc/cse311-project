@@ -1,4 +1,4 @@
-"""Management commands: seed_load, db_stats, backup_db, restore_db. Docker is never called here."""
+"""Management commands: seed_load, db_stats, backup_db, restore_db, replication_status. Docker is never called."""
 
 import subprocess
 import tempfile
@@ -112,7 +112,11 @@ class BackupRestoreTests(TestCase):
             call_command("restore_db", str(dump), "--yes", stdout=StringIO())
         command = run.call_args.args[0]
         self.assertEqual(command[:5], ["docker", "compose", "exec", "-T", "db"])
-        self.assertIn("pg_restore", command)
+        script = command[-1]
+        # All or nothing: one transaction, committed only when pg_restore succeeded.
+        self.assertIn("BEGIN; DROP SCHEMA public CASCADE", script)
+        self.assertIn("if pg_restore --no-owner -f -; then echo 'COMMIT;'", script)
+        self.assertIn("ON_ERROR_STOP=1", script)
 
     @skipUnless(IS_POSTGRES, "backup and restore are PostgreSQL features")
     def test_backup_writes_file_and_prints_path(self):
@@ -144,3 +148,19 @@ class BackupRestoreTests(TestCase):
                     with self.assertRaisesMessage(CommandError, "Docker"):
                         call_command("backup_db")
                 self.assertEqual(list(Path(folder).iterdir()), [])
+
+
+class ReplicationStatusTests(TestCase):
+    @skipUnless(IS_POSTGRES, "pg_stat_replication only exists on PostgreSQL")
+    def test_reports_primary_without_standbys(self):
+        out = StringIO()
+        call_command("replication_status", stdout=out)
+        text = out.getvalue()
+        # A developer may have a replica streaming from the same server, so the count is not fixed.
+        self.assertRegex(text, r"Primary: \d+ standby\(s\) connected")
+        self.assertIn("Replica: not configured", text)  # the test suite never configures one
+
+    @skipUnless(not IS_POSTGRES, "only the SQLite fallback refuses")
+    def test_refuses_on_sqlite(self):
+        with self.assertRaises(CommandError):
+            call_command("replication_status")

@@ -112,6 +112,22 @@ python manage.py seed_showcase --remove   # back to plain seed_demo data
 docker compose down          # stop PostgreSQL (data is kept in a volume)
 ```
 
+### Optional: read replica (streaming replication)
+
+A second PostgreSQL container can run as a read-only hot standby of the first one. It is off by default; plain
+`docker compose up -d --wait` still starts only the primary.
+
+```powershell
+docker compose --profile replica up -d --wait   # first start copies the primary (pg_basebackup), then streams
+# in .env: POSTGRES_REPLICA_HOST=localhost and POSTGRES_REPLICA_PORT=5433, then restart runserver
+python manage.py replication_status             # connected standbys, and whether the replica is still a standby
+docker compose --profile replica down           # stop both (data is kept in the volumes)
+```
+
+With the replica configured, the department dashboard and the PO coverage page read from it; everything else, and
+every write, uses the primary. If the replica is stopped those pages read from the primary again. Failover (promoting
+the replica when the primary is lost) is described in `docs/scalability.md`.
+
 ## Deployment / CD
 
 Live demo: **https://cse311-cloudsystem.onrender.com**. It runs on free plans, so after 15 minutes without visitors
@@ -179,5 +195,7 @@ Built (state of 30 November 2026, ready for the final demo):
 - Department head: PO averages (materialized view), PO coverage, students with a low PO, low-score e-mails.
 - Data systems and delivery: index review, backups, fail-fast without PostgreSQL in production, CI on PostgreSQL, CD to ghcr.io and a live deployment on Render + Neon.
 
-Not built: partitioning and replication are a written plan only (`docs/scalability.md`). A real OBS/LMS integration,
-Redis and dashboard filters were dropped.
+Also built: `grading_grade` is hash-partitioned on PostgreSQL, and an optional read replica (streaming replication)
+serves the department pages and can be promoted when the primary fails (`docs/scalability.md`).
+
+Not built: a real OBS/LMS integration, Redis and dashboard filters were dropped.

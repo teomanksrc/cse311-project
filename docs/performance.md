@@ -12,6 +12,11 @@ docker exec po_system_db psql -U po_user -d po_system_perf -c "VACUUM ANALYZE"
 POSTGRES_DB=po_system_perf python manage.py db_stats
 ```
 
+These numbers were measured on 2026-11-15, **before** `grading_grade` was partitioned (migration `grading/0004`,
+2026-12-06, see `docs/scalability.md`). Since then the grade table is split into 4 hash partitions: the total size is
+about the same, and the grade plans below read one partition (R3, S5: filter by enrollment) or the index of each of
+the 4 partitions (G3: filter by assessment) instead of one index.
+
 ## Dataset
 
 `seed_load` defaults: 2,000 students, 40 course offerings (10 courses x 4 terms), 4 LOs and 4 assessments per offering,

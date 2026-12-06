@@ -27,7 +27,12 @@ class Enrollment(models.Model):
 
 
 class Grade(models.Model):
-    """A student's score (0-100) on one assessment."""
+    """A student's score (0-100) on one assessment.
+
+    On PostgreSQL the table is hash-partitioned on enrollment_id (migration 0004): in the database the
+    primary key is (id, enrollment_id) and ids come from grading_grade_id_seq. Any new unique constraint
+    must include enrollment, and the id field must not be altered. See docs/scalability.md.
+    """
 
     enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE, related_name="grades")
     assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="grades")

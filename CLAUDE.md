@@ -8,14 +8,15 @@ Python 3.12, Django 5.2, PostgreSQL 16 (Docker), SQLite fallback, Bootstrap 5 + 
 openpyxl (XLSX import), pypdf (syllabus PDF), Gemini free tier through the standard library (no SDK), gunicorn + whitenoise in the Docker image.
 
 ## Layout
-- `config/` settings (env-driven, Postgres; SQLite fallback only with DEBUG=True, fail-fast with DEBUG=False, also for a weak secret key; `DJANGO_SECURE_PROXY` for HTTPS behind Render), urls
+- `config/` settings (env-driven, Postgres; SQLite fallback only with DEBUG=True, fail-fast with DEBUG=False, also for a weak secret key; `DJANGO_SECURE_PROXY` for HTTPS behind Render; optional `replica` database from `POSTGRES_REPLICA_HOST`, never in tests), `replica.py` (`read_db()`: replica if configured and reachable, else default), urls
 - `accounts/` custom `User` with `role` (ADMIN, HEAD, INSTRUCTOR, STUDENT), `permissions.role_required`; `User.save` sets is_staff/is_superuser from the role (Admin only), `User.clean` requires a student number for students only
 - `curriculum/` ProgramOutcome, Course, CourseOffering, LearningOutcome, Assessment, AssessmentLOWeight, LOPOWeight; instructor setup UI (LOs, assessments, both weight grids); `syllabus.py` (syllabus upload: AI proposes, instructor approves)
 - `grading/` Enrollment, Grade, instructor grade-entry views, class overview page (read-only), `imports.py` (bulk grade import, CSV and XLSX)
-- `scoring/` `services.py` (pure math, incl. `po_breakdown`: which courses a PO score comes from), `recompute.py` + `signals.py` (cache upkeep), cached StudentLOScore/StudentPOScore, `stats.py` (materialized view `scoring_department_po_stats`), student and department dashboards, PO coverage page, commands `seed_demo`, `seed_load`, `refresh_stats`, `db_stats`, `backup_db`, `restore_db`
+- `scoring/` `services.py` (pure math, incl. `po_breakdown`: which courses a PO score comes from), `recompute.py` + `signals.py` (cache upkeep), cached StudentLOScore/StudentPOScore, `stats.py` (materialized view `scoring_department_po_stats`), student and department dashboards, PO coverage page, commands `seed_demo`, `seed_load`, `refresh_stats`, `db_stats`, `backup_db`, `restore_db`, `replication_status`
 - `reporting/` performance report: `rules.py` (pure rule-based summary), `llm.py` (the only Gemini client), stored `PerformanceReport`
 - `alerts/` `POAlert`, `services.py` (sync alerts with scores, e-mail the new ones, `low_score_students` for the head's table), `send_alerts` command and dashboard button
 - `templates/`, `docs/` (Mermaid diagrams, design decisions, backlog, performance, scalability), `reports/` (course report)
+- `docker-compose.yml`: `db` (primary, `docker/pg_hba.conf` allows replication) and optional `db-replica` (profile `replica`, port 5433, streaming hot standby)
 - `Dockerfile`, `.github/workflows/ci.yml` (tests + ruff), `cd.yml` (after CI passes on `main`, publishes the image to ghcr.io, then deploys it to Render through the `RENDER_DEPLOY_HOOK_URL` secret)
 - Live demo: https://cse311-cloudsystem.onrender.com (Render free web service + Neon PostgreSQL). Migrations and seeds against production run locally with `docker run --env-file .env.deploy ...` (git-ignored); never read or print `.env.deploy`
 - `PLAN.md` local working notes (git-ignored, not in the repository): progress, decisions, what is still to do
@@ -28,6 +29,7 @@ ruff check . && ruff format --check .
 python manage.py seed_demo
 python manage.py send_alerts
 python manage.py refresh_stats
+python manage.py replication_status
 docker compose up -d --wait
 ```
 On this Windows machine use `.\.venv\Scripts\python` if the venv is not activated. `gh` is not installed; pull requests are opened in the browser.
@@ -48,6 +50,7 @@ On this Windows machine use `.\.venv\Scripts\python` if the venv is not activate
 - Alerts: e-mail is never sent from signals or the recompute; `sync_alerts` + `send_pending_alerts` run from the command or the button. Each alert is mailed once (`emailed_at`).
 - Production: `seed_demo` gives `admin` the `DEMO_ADMIN_PASSWORD` (required with DEBUG=False); the other demo logins keep 1234. Don't write a live-site password into the README.
 - Admin site: cached scores and alerts are view-only (`scoring.admin.ReadOnlyAdmin`), reports cannot be added or edited; change a grade instead. An offering's instructor must have the instructor role, an enrollment's student the student role (`limit_choices_to`).
+- `grading_grade` is partitioned on PostgreSQL: its DB primary key is `(id, enrollment_id)` and ids come from `grading_grade_id_seq`; keep the `Grade` model unchanged. Only read-only pages that never show the user's own fresh writes may use `read_db()`; writes and `select_for_update` always go to `default`.
 - Add an index only where a real query plan justifies it (`docs/performance.md`). Load tests use the scratch database `po_system_perf`, never `po_system`.
 
 ## Git
@@ -56,6 +59,6 @@ On this Windows machine use `.\.venv\Scripts\python` if the venv is not activate
 - No Claude co-author line in commit messages.
 
 ## Scope
-- Built since checkpoint 1: instructor setup UI, bulk grade import, performance report with AI commentary, syllabus upload, materialized view and data-systems commands, PO coverage page, low-score alerts, CD pipeline, live deployment (Render + Neon).
-- Dropped: Redis, a real OBS/LMS integration, dashboard filters (D3). Partitioning and replication are a written plan only (`docs/scalability.md`).
+- Built since checkpoint 1: instructor setup UI, bulk grade import, performance report with AI commentary, syllabus upload, materialized view and data-systems commands, PO coverage page, low-score alerts, CD pipeline, live deployment (Render + Neon), `grading_grade` hash partitioning (migration `grading/0004`), read replica with manual failover.
+- Dropped: Redis, a real OBS/LMS integration, dashboard filters (D3).
 - Remaining work is tracked in the local `PLAN.md`, if present.

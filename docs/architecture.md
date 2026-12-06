@@ -21,7 +21,8 @@ flowchart LR
         AL[alerts<br/>low-score alerts]
     end
 
-    DB[(PostgreSQL 16<br/>READ COMMITTED)]
+    DB[(PostgreSQL 16 primary<br/>READ COMMITTED<br/>grading_grade: 4 hash partitions)]
+    REPLICA[(Read replica<br/>hot standby, optional)]
     MV[[Materialized view<br/>scoring_department_po_stats]]
     SQLITE[(SQLite<br/>development-only fallback)]
 
@@ -37,6 +38,8 @@ flowchart LR
     S & I & H --> B --> Django
     A & C & G & SC & RP & AL --> DB
     DB --- MV
+    DB -- streaming replication --> REPLICA
+    SC -. read-only pages .-> REPLICA
     Django -. dev fallback .-> SQLITE
     RP -.-> GEM
     C -.-> GEM

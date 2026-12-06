@@ -1,9 +1,12 @@
 import warnings
+from unittest import mock
 
 from django.core.exceptions import ImproperlyConfigured
+from django.db.utils import OperationalError
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from config.replica import choose_read_db, read_db, replica_reachable
 from config.settings import DEV_SECRET_KEY, check_secret_key, use_postgres
 
 
@@ -77,3 +80,29 @@ class ProxyLoginTests(TestCase):
     @override_settings(**PROXY)
     def test_with_the_proxy_header_setting_the_login_post_passes_csrf(self):
         self.assertEqual(self.post_login_over_proxy().status_code, 200)  # wrong password: form again, not 403
+
+
+class ReadReplicaTests(SimpleTestCase):
+    """config/replica.py: read-only pages use the replica only when it is configured and answers."""
+
+    def test_replica_when_configured_and_reachable(self):
+        self.assertEqual(choose_read_db(configured=True, reachable=reachable), "replica")
+
+    def test_primary_when_not_configured(self):
+        def must_not_probe():
+            raise AssertionError("an unconfigured replica must not be probed")
+
+        self.assertEqual(choose_read_db(configured=False, reachable=must_not_probe), "default")
+
+    def test_primary_when_replica_is_down(self):
+        self.assertEqual(choose_read_db(configured=True, reachable=unreachable), "default")
+
+    def test_stopped_replica_falls_back_without_error(self):
+        broken = mock.Mock()
+        broken.ensure_connection.side_effect = OperationalError("connection refused")
+        with mock.patch("config.replica.connections", {"replica": broken}):
+            with self.assertLogs("config.replica", "WARNING"):
+                self.assertFalse(replica_reachable())
+
+    def test_test_suite_runs_without_replica(self):
+        self.assertEqual(read_db(), "default")
