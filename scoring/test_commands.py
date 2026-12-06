@@ -1,4 +1,4 @@
-"""Management commands: seed_load, db_stats, backup_db, restore_db. Docker is never called here."""
+"""Management commands: seed_load, db_stats, backup_db, restore_db, replication_status. Docker is never called."""
 
 import subprocess
 import tempfile
@@ -148,3 +148,19 @@ class BackupRestoreTests(TestCase):
                     with self.assertRaisesMessage(CommandError, "Docker"):
                         call_command("backup_db")
                 self.assertEqual(list(Path(folder).iterdir()), [])
+
+
+class ReplicationStatusTests(TestCase):
+    @skipUnless(IS_POSTGRES, "pg_stat_replication only exists on PostgreSQL")
+    def test_reports_primary_without_standbys(self):
+        out = StringIO()
+        call_command("replication_status", stdout=out)
+        text = out.getvalue()
+        # A developer may have a replica streaming from the same server, so the count is not fixed.
+        self.assertRegex(text, r"Primary: \d+ standby\(s\) connected")
+        self.assertIn("Replica: not configured", text)  # the test suite never configures one
+
+    @skipUnless(not IS_POSTGRES, "only the SQLite fallback refuses")
+    def test_refuses_on_sqlite(self):
+        with self.assertRaises(CommandError):
+            call_command("replication_status")
