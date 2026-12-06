@@ -104,6 +104,10 @@ class AdminUserChoiceTests(TestCase):
         self.assertFalse(Course.objects.filter(id=course.id).exists())
         self.assertFalse(StudentLOScore.objects.filter(learning_outcome__offering__course_id=course.id).exists())
 
+    def test_code_columns_say_what_the_code_is(self):
+        self.assertContains(self.client.get("/admin/curriculum/course/"), "Course code")
+        self.assertContains(self.client.get("/admin/curriculum/learningoutcome/"), "Learning outcome code")
+
     def test_reports_cannot_be_added_or_edited(self):
         self.assertEqual(self.client.get("/admin/reporting/performancereport/add/").status_code, 403)
 

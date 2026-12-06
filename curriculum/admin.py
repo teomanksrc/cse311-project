@@ -18,8 +18,12 @@ class ProgramOutcomeAdmin(admin.ModelAdmin):
 
 @admin.register(Course)
 class CourseAdmin(admin.ModelAdmin):
-    list_display = ("code", "name")
+    list_display = ("course_code", "name")
     search_fields = ("code", "name")
+
+    @admin.display(description="Course code", ordering="code")
+    def course_code(self, course):
+        return course.code
 
 
 @admin.register(CourseOffering)
@@ -30,8 +34,12 @@ class CourseOfferingAdmin(admin.ModelAdmin):
 
 @admin.register(LearningOutcome)
 class LearningOutcomeAdmin(admin.ModelAdmin):
-    list_display = ("code", "offering", "description")
+    list_display = ("lo_code", "offering", "description")
     list_filter = ("offering",)
+
+    @admin.display(description="Learning outcome code", ordering="code")
+    def lo_code(self, lo):
+        return lo.code
 
 
 @admin.register(Assessment)
