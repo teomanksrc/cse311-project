@@ -59,7 +59,7 @@ Status: **Done** = exists in the current foundation, **Todo** = not built yet.
 |---|---|---|---|
 | F1 | Index tuning from real query plans | 3 | Done (measured: no extra index needed, see docs/performance.md) |
 | F2 | Materialized view for department averages | 5 | Done |
-| F3 | Partitioning and replication plan | 5 | Done (plan in docs/scalability.md) |
+| F3 | Partitioning (`grading_grade`, hash) and a streaming read replica with failover | 5 | Done (docs/scalability.md) |
 | F4 | Failure handling and backups | 3 | Done |
 | F5 | Production refuses to start without PostgreSQL (no silent SQLite fallback) | 2 | Done |
 

@@ -122,7 +122,9 @@ Measured with `python manage.py db_stats` on a generated 2,000-student database:
 (rows, columns, table / index / total size per table), the query plans and the index decision. The materialized view
 `scoring_department_po_stats` (unmanaged model `DepartmentPOStat`) holds the 11 department averages.
 
-## Planned (not built)
+## Partitioning and replication
 
-Partitioning of `grading_grade` by term and a read replica are **plans only**, described in `docs/scalability.md`
-together with the fault-tolerance measures (backups, restore, atomic saves).
+On PostgreSQL, `grading_grade` is a partitioned table: 4 hash partitions on `enrollment_id` (migration
+`grading/0004_partition_grade.py`; its primary key is `(id, enrollment_id)` in the database, the Django model is
+unchanged). An optional read replica (streaming replication) serves the department head's read-only pages. Both, with
+the reasons and the failover test, are in `docs/scalability.md`.
