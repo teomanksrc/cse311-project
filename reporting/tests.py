@@ -52,6 +52,15 @@ class RulesTests(SimpleTestCase):
         self.assertEqual([r["number"] for r in s["strongest"]], [1])
         self.assertEqual([r["number"] for r in s["weakest"]], [2])
 
+    def test_a_single_scored_po_is_summarized(self):
+        s = rules.summarize([row(1, 85), row(2, None)])
+        self.assertEqual([r["number"] for r in s["strongest"]], [1])
+        self.assertEqual(s["weakest"], [])
+        text = rules.summary_to_text(s)
+        self.assertIn("PO1 (Outcome 1) at 85.0", text)
+        self.assertIn("No outcome is below the threshold", text)
+        self.assertNotIn("no scores yet", text)
+
     def test_empty_and_all_missing(self):
         s = rules.summarize([row(1, None), row(2, None)])
         self.assertEqual(s["strongest"], [])

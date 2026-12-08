@@ -1,10 +1,12 @@
 from decimal import Decimal
 from io import StringIO
+from unittest import mock
 
 from django.core import mail
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import User
 from alerts.models import POAlert
@@ -41,6 +43,14 @@ class SyncTests(AlertTestBase):
         self.set_score(self.batuhan, 1, Decimal("60"))  # exactly the threshold is not low
         self.assertEqual(sync_alerts(), {"created": 0, "updated": 0, "deleted": 1})
         self.assertEqual(POAlert.objects.count(), 0)
+
+    def test_an_alert_made_by_a_parallel_run_is_not_created_twice(self):
+        self.set_score(self.batuhan, 1, Decimal("50"))
+        sync_alerts()
+        # This run did not see the existing alert (as if the other run committed it a moment later).
+        with mock.patch("alerts.services.POAlert.objects.all", return_value=POAlert.objects.none()):
+            self.assertEqual(sync_alerts(), {"created": 0, "updated": 0, "deleted": 0})
+        self.assertEqual(POAlert.objects.count(), 1)
 
     def test_alert_is_deleted_when_the_score_row_is_gone(self):
         self.set_score(self.batuhan, 1, Decimal("50"))
@@ -98,6 +108,49 @@ class SendTests(AlertTestBase):
         self.set_score(self.batuhan, 1, Decimal("50"))
         sync_alerts()
         self.assertEqual(send_pending_alerts(), {"sent": 0, "skipped": 0, "failed": 1})
+        self.assertIsNone(POAlert.objects.get().emailed_at)
+
+    def test_a_parallel_run_does_not_mail_the_same_student_again(self):
+        """Both runs read the pending alert; the other run claims and sends it first, so this one skips it."""
+        self.set_score(self.batuhan, 1, Decimal("50"))
+        sync_alerts()
+        real_now = timezone.now
+        other_run = {}
+
+        def now_after_another_run():
+            if not other_run:  # the first claim of this run: let the other run go first
+                other_run["counts"] = None
+                other_run["counts"] = send_pending_alerts()
+            return real_now()
+
+        with mock.patch("alerts.services.timezone.now", side_effect=now_after_another_run):
+            counts = send_pending_alerts()
+        self.assertEqual(other_run["counts"]["sent"], 1)
+        self.assertEqual(counts, {"sent": 0, "skipped": 0, "failed": 0})
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_the_message_lists_only_the_alerts_this_run_claimed(self):
+        """Both alerts were read; before this run claims them, another run mails PO1 and a sync deletes nothing."""
+        self.set_score(self.batuhan, 1, Decimal("50"))
+        self.set_score(self.batuhan, 2, Decimal("45"))
+        sync_alerts()
+        real_now = timezone.now
+
+        def now_after_another_run_took_po1():
+            POAlert.objects.filter(program_outcome__number=1).update(emailed_at=real_now())
+            return real_now()
+
+        with mock.patch("alerts.services.timezone.now", side_effect=now_after_another_run_took_po1):
+            self.assertEqual(send_pending_alerts()["sent"], 1)
+        self.assertIn("PO2", mail.outbox[0].body)
+        self.assertNotIn("PO1", mail.outbox[0].body)
+
+    def test_unexpected_send_error_releases_the_alert(self):
+        self.set_score(self.batuhan, 1, Decimal("50"))
+        sync_alerts()
+        with mock.patch("alerts.services.send_mail", side_effect=RuntimeError("bug")):
+            with self.assertRaises(RuntimeError):
+                send_pending_alerts()
         self.assertIsNone(POAlert.objects.get().emailed_at)
 
 

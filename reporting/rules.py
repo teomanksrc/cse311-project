@@ -20,7 +20,7 @@ def summarize(rows):
         if r["department_average"] is not None:
             comparison.append({**r, "difference": r["score"] - r["department_average"]})
     return {
-        "strongest": ranked[:n],
+        "strongest": ranked[: max(n, 1)],  # a single scored PO is listed as the strongest only
         "weakest": list(reversed(ranked[len(ranked) - n :])) if n else [],
         "below_threshold": [r for r in scored if r["score"] < LOW_SCORE_THRESHOLD],
         "incomplete": [r for r in scored if r["incomplete"]],
