@@ -10,9 +10,16 @@ Two transactions recomputing the *same* student (e.g. grades saved in two course
 same moment) are serialized by locking the student's row first (SELECT ... FOR UPDATE).
 The second one waits, then reads the first one's committed grades, so no update is lost.
 Locks are always taken in student-id order to avoid deadlocks.
+
+A bulk edit of one offering (a weight grid, deleting an assessment or LO, applying a syllabus)
+runs inside ``recompute_once``: the signals skip their own recompute there, and the offering is
+recomputed once at the end. Otherwise every changed weight would recompute all students again, and a
+cascade delete of grades would lock the students in the order the rows come back, not by student id.
 """
 
+import threading
 from collections import defaultdict
+from contextlib import contextmanager
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -82,3 +89,42 @@ def recompute_offering(offering):
     """Recompute all students of an offering (used when weights change)."""
     for enrollment in Enrollment.objects.filter(offering=offering).select_related("student").order_by("student_id"):
         recompute_student(enrollment.student)
+
+
+_bulk = threading.local()  # per thread: {offering id: True once a signal saw a change}
+
+
+def _bulk_edits():
+    if not hasattr(_bulk, "offerings"):
+        _bulk.offerings = {}
+    return _bulk.offerings
+
+
+def skip_during_bulk_edit(offering_id):
+    """For the signals: inside recompute_once(offering) note the change and return True (skip the recompute)."""
+    edits = _bulk_edits()
+    if offering_id in edits:
+        edits[offering_id] = True
+        return True
+    return False
+
+
+@contextmanager
+def recompute_once(offering):
+    """Bulk edit of one offering; use it inside transaction.atomic() so the edit and the recompute commit together.
+
+    Signals skip their recompute inside the block; if anything changed, the offering is recomputed once at the
+    end (recompute_offering locks the students in student-id order).
+    """
+    edits = _bulk_edits()
+    if offering.id in edits:  # nested: the outermost block recomputes
+        yield
+        return
+    edits[offering.id] = False
+    try:
+        yield
+        changed = edits[offering.id]
+    finally:
+        del edits[offering.id]
+    if changed:
+        recompute_offering(offering)

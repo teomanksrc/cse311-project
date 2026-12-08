@@ -20,6 +20,7 @@ from curriculum.models import (
 from grading.models import Grade
 from reporting import llm
 from scoring.models import StudentLOScore
+from scoring.recompute import recompute_once
 from scoring.stats import refresh_department_stats
 
 
@@ -137,11 +138,8 @@ def lo_delete(request, offering_id, lo_id):
     offering = get_own_offering(request, offering_id)
     lo = get_object_or_404(LearningOutcome, pk=lo_id, offering=offering)
     if request.method == "POST":
-        with transaction.atomic():
-            # Delete the weights first: their signals recompute the PO scores while this LO still exists.
-            LOPOWeight.objects.filter(learning_outcome=lo).delete()
-            AssessmentLOWeight.objects.filter(learning_outcome=lo).delete()
-            lo.delete()
+        with transaction.atomic(), recompute_once(offering):
+            lo.delete()  # its weights and LO scores go with it (CASCADE)
         refresh_department_stats()  # after the commit
         messages.success(request, f"Learning outcome {lo.code} deleted.")
         return redirect("curriculum:offering_setup", offering_id=offering.id)
@@ -179,8 +177,8 @@ def assessment_delete(request, offering_id, assessment_id):
     offering = get_own_offering(request, offering_id)
     assessment = get_object_or_404(Assessment, pk=assessment_id, offering=offering)
     if request.method == "POST":
-        with transaction.atomic():
-            assessment.delete()
+        with transaction.atomic(), recompute_once(offering):
+            assessment.delete()  # its grades and weights go with it (CASCADE)
         refresh_department_stats()  # after the commit
         messages.success(request, f"Assessment {assessment.name} deleted.")
         return redirect("curriculum:offering_setup", offering_id=offering.id)
@@ -216,7 +214,7 @@ def save_assessment_weights(request, offering_id):
         (w.assessment_id, w.learning_outcome_id): w
         for w in AssessmentLOWeight.objects.filter(assessment__offering=offering)
     }
-    with transaction.atomic():
+    with transaction.atomic(), recompute_once(offering):
         for assessment in context["assessments"]:
             for lo in context["los"]:
                 weight = parsed[f"aw_{assessment.id}_{lo.id}"]
@@ -258,7 +256,7 @@ def save_po_weights(request, offering_id):
         (w.learning_outcome_id, w.program_outcome_id): w
         for w in LOPOWeight.objects.filter(learning_outcome__offering=offering)
     }
-    with transaction.atomic():
+    with transaction.atomic(), recompute_once(offering):
         for lo in context["los"]:
             for po in context["pos"]:
                 weight = parsed[f"pw_{lo.id}_{po.id}"]
@@ -373,7 +371,7 @@ def syllabus_apply(request, offering_id):
 
     counts = {"los": 0, "assessments": 0, "po_links": 0, "lo_links": 0}
     pos = {po.number: po for po in ProgramOutcome.objects.all()}
-    with transaction.atomic():
+    with transaction.atomic(), recompute_once(offering):
         # Existing rows are never changed: only what is missing gets created.
         los = {lo.code: lo for lo in offering.learning_outcomes.all()}
         assessments = {a.name: a for a in offering.assessments.all()}
