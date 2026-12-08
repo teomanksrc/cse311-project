@@ -6,7 +6,7 @@ from io import BytesIO
 from django.test import SimpleTestCase
 from openpyxl import Workbook
 
-from grading.imports import MAX_FILE_SIZE, read_rows, validate_import
+from grading.imports import MAX_FILE_SIZE, parse_score, read_rows, validate_import
 
 ASSESSMENTS = {"Midterm": 1, "Project": 2}
 ENROLLMENTS = {"111": (10, 100), "222": (20, 200)}
@@ -25,6 +25,14 @@ class ReadRowsTests(SimpleTestCase):
     def test_csv_with_semicolon(self):
         rows, _ = read_rows("a.csv", b"student_number;Midterm;Project\n111;90;85,5\n")
         self.assertEqual(rows[1], ["111", "90", "85,5"])
+
+    def test_csv_with_semicolon_and_a_comma_in_an_assessment_name(self):
+        rows, _ = read_rows("a.csv", b"student_number;Quiz 1 (Weeks 1, 2)\n111;90\n")
+        self.assertEqual(rows, [["student_number", "Quiz 1 (Weeks 1, 2)"], ["111", "90"]])
+        rows, _ = read_rows("a.csv", b'"student_number";"Quiz 1 (Weeks 1, 2)"\n111;90\n')
+        self.assertEqual(rows[0], ["student_number", "Quiz 1 (Weeks 1, 2)"])
+        rows, _ = read_rows("a.csv", b'" student_number ";Midterm\n111;90\n')
+        self.assertEqual(rows, [["student_number", "Midterm"], ["111", "90"]])
 
     def test_xlsx(self):
         book = Workbook()
@@ -89,3 +97,18 @@ class ValidateImportTests(SimpleTestCase):
         self.assertIn("Row 5, column Midterm", text)
         self.assertIn("Row 6: student 222 appears more than once", text)
         self.assertEqual(len(errors), 6)
+
+
+class ParseScoreTests(SimpleTestCase):
+    def test_rounds_to_two_decimals_like_the_database(self):
+        self.assertEqual(parse_score("66.66666666666667"), (Decimal("66.67"), None))
+        self.assertEqual(parse_score("85.555"), (Decimal("85.56"), None))
+        self.assertEqual(parse_score("90"), (Decimal("90.00"), None))
+
+    def test_range(self):
+        self.assertEqual(parse_score("99.999"), (Decimal("100.00"), None))
+        self.assertIsNotNone(parse_score("100.001")[1])
+        self.assertIsNotNone(parse_score("1e30")[1])
+        self.assertIsNotNone(parse_score("-0.01")[1])
+        self.assertIsNotNone(parse_score("NaN")[1])
+        self.assertIsNotNone(parse_score("abc")[1])
