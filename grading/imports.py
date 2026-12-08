@@ -5,7 +5,7 @@ assessment of the offering. One row per student; a cell is a number 0-100 or bla
 """
 
 import csv
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from io import BytesIO
 
 from openpyxl import load_workbook
@@ -14,7 +14,11 @@ MAX_FILE_SIZE = 1024 * 1024  # 1 MB
 
 
 def parse_score(raw):
-    """Return (score, error). Blank means 'no grade'."""
+    """Return (score, error). Blank means 'no grade'.
+
+    The score is rounded to 2 decimals, as the database stores it (an Excel formula such as =200/3 gives
+    66.666...). So re-importing the same file finds every grade unchanged.
+    """
     raw = raw.strip()
     if raw == "":
         return None, None
@@ -24,7 +28,7 @@ def parse_score(raw):
         return None, "Not a number"
     if not score.is_finite() or not Decimal("0") <= score <= Decimal("100"):
         return None, "Must be between 0 and 100"
-    return score, None
+    return score.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), None
 
 
 def _cell_to_text(value):
@@ -45,9 +49,10 @@ def read_rows(filename, data):
         if name.endswith(".csv"):
             text = data.decode("utf-8-sig")
             lines = text.splitlines()
-            # Turkish Excel exports use ';' as the delimiter.
-            first = lines[0] if lines else ""
-            delimiter = ";" if first.count(";") > first.count(",") else ","
+            # Turkish Excel exports use ';' as the delimiter. The header starts with student_number, so the
+            # character after it is the delimiter (an assessment name may contain commas, so don't count them).
+            first_column, semicolon, _ = (lines[0] if lines else "").replace('"', "").partition(";")
+            delimiter = ";" if semicolon and first_column.strip().lower() == "student_number" else ","
             rows = [[cell.strip() for cell in row] for row in csv.reader(lines, delimiter=delimiter)]
         elif name.endswith(".xlsx"):
             workbook = load_workbook(BytesIO(data), read_only=True, data_only=True)

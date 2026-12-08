@@ -9,6 +9,7 @@ from curriculum.models import (
     LOPOWeight,
     ProgramOutcome,
 )
+from scoring.admin import FixedParentsAdmin
 
 
 @admin.register(ProgramOutcome)
@@ -33,7 +34,8 @@ class CourseOfferingAdmin(admin.ModelAdmin):
 
 
 @admin.register(LearningOutcome)
-class LearningOutcomeAdmin(admin.ModelAdmin):
+class LearningOutcomeAdmin(FixedParentsAdmin):
+    fixed_parents = ("offering",)
     list_display = ("lo_code", "offering", "description")
     list_filter = ("offering",)
 
@@ -43,18 +45,21 @@ class LearningOutcomeAdmin(admin.ModelAdmin):
 
 
 @admin.register(Assessment)
-class AssessmentAdmin(admin.ModelAdmin):
+class AssessmentAdmin(FixedParentsAdmin):
+    fixed_parents = ("offering",)
     list_display = ("name", "offering")
     list_filter = ("offering",)
 
 
 @admin.register(AssessmentLOWeight)
-class AssessmentLOWeightAdmin(admin.ModelAdmin):
+class AssessmentLOWeightAdmin(FixedParentsAdmin):
+    fixed_parents = ("assessment", "learning_outcome")
     list_display = ("assessment", "learning_outcome", "weight")
     list_filter = ("assessment__offering",)
 
 
 @admin.register(LOPOWeight)
-class LOPOWeightAdmin(admin.ModelAdmin):
+class LOPOWeightAdmin(FixedParentsAdmin):
+    fixed_parents = ("learning_outcome", "program_outcome")
     list_display = ("learning_outcome", "program_outcome", "weight")
     list_filter = ("program_outcome", "learning_outcome__offering")

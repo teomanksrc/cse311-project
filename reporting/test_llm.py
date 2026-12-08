@@ -1,5 +1,6 @@
 """Tests for the Gemini client. No test makes a real network call: urlopen is mocked."""
 
+import http.client
 import io
 import json
 import urllib.error
@@ -79,6 +80,17 @@ class LLMTests(SimpleTestCase):
             urlopen.side_effect = error
             with self.assertRaises(llm.LLMError):
                 llm.generate_text("hi")
+
+    @mock.patch("urllib.request.urlopen")
+    def test_connection_broken_while_reading_raises(self, urlopen):
+        response = fake_response({})
+        response.read.side_effect = http.client.IncompleteRead(b"{")  # not an OSError
+        urlopen.return_value = response
+        with self.assertRaises(llm.LLMError):
+            llm.generate_text("hi")
+        urlopen.side_effect = http.client.BadStatusLine("garbage")
+        with self.assertRaises(llm.LLMError):
+            llm.generate_text("hi")
 
     @mock.patch("urllib.request.urlopen")
     def test_malformed_body_raises(self, urlopen):

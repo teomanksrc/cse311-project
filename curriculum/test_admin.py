@@ -4,7 +4,7 @@ from django.test import TestCase
 from accounts.models import User
 from alerts.models import POAlert
 from alerts.services import sync_alerts
-from curriculum.models import Assessment, AssessmentLOWeight, Course, CourseOffering, LearningOutcome
+from curriculum.models import Assessment, AssessmentLOWeight, Course, CourseOffering, LearningOutcome, LOPOWeight
 from grading.models import Enrollment, Grade
 from scoring.models import StudentLOScore, StudentPOScore
 
@@ -119,3 +119,33 @@ class AdminUserChoiceTests(TestCase):
         instructor = User.objects.get(username="instructor")
         self.client.post("/admin/grading/enrollment/add/", {"student": instructor.id, "offering": offering.id})
         self.assertFalse(Enrollment.objects.filter(student=instructor).exists())
+
+    def test_links_that_decide_whose_scores_change_are_fixed_after_adding(self):
+        """Moving an enrollment or a grade to another student would leave the old student's scores stale."""
+        enrollment = Enrollment.objects.get(student__username="Batuhan", offering__course__code="CSE311")
+        ali = User.objects.get(username="Ali")
+        page = self.client.get(f"/admin/grading/enrollment/{enrollment.id}/change/")
+        self.assertNotIn("student", page.context["adminform"].form.fields)
+        self.assertNotIn("offering", page.context["adminform"].form.fields)
+        self.client.post(
+            f"/admin/grading/enrollment/{enrollment.id}/change/",
+            {"student": ali.id, "offering": enrollment.offering_id},
+        )
+        enrollment.refresh_from_db()
+        self.assertEqual(enrollment.student.username, "Batuhan")
+        for path, model in [
+            ("grading/grade", Grade),
+            ("curriculum/assessmentloweight", AssessmentLOWeight),
+            ("curriculum/lopoweight", LOPOWeight),
+            ("curriculum/learningoutcome", LearningOutcome),
+            ("curriculum/assessment", Assessment),
+        ]:
+            obj = model.objects.first()
+            fields = self.client.get(f"/admin/{path}/{obj.id}/change/").context["adminform"].form.fields
+            self.assertFalse(
+                {"student", "offering", "enrollment", "assessment", "learning_outcome", "program_outcome"}
+                & set(fields),
+                path,
+            )
+        # Adding still offers the links.
+        self.assertIn("enrollment", self.client.get("/admin/grading/grade/add/").context["adminform"].form.fields)

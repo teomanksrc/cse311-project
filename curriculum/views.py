@@ -20,6 +20,7 @@ from curriculum.models import (
 from grading.models import Grade
 from reporting import llm
 from scoring.models import StudentLOScore
+from scoring.recompute import recompute_once
 from scoring.stats import refresh_department_stats
 
 
@@ -137,11 +138,8 @@ def lo_delete(request, offering_id, lo_id):
     offering = get_own_offering(request, offering_id)
     lo = get_object_or_404(LearningOutcome, pk=lo_id, offering=offering)
     if request.method == "POST":
-        with transaction.atomic():
-            # Delete the weights first: their signals recompute the PO scores while this LO still exists.
-            LOPOWeight.objects.filter(learning_outcome=lo).delete()
-            AssessmentLOWeight.objects.filter(learning_outcome=lo).delete()
-            lo.delete()
+        with transaction.atomic(), recompute_once(offering):
+            lo.delete()  # its weights and LO scores go with it (CASCADE)
         refresh_department_stats()  # after the commit
         messages.success(request, f"Learning outcome {lo.code} deleted.")
         return redirect("curriculum:offering_setup", offering_id=offering.id)
@@ -179,8 +177,8 @@ def assessment_delete(request, offering_id, assessment_id):
     offering = get_own_offering(request, offering_id)
     assessment = get_object_or_404(Assessment, pk=assessment_id, offering=offering)
     if request.method == "POST":
-        with transaction.atomic():
-            assessment.delete()
+        with transaction.atomic(), recompute_once(offering):
+            assessment.delete()  # its grades and weights go with it (CASCADE)
         refresh_department_stats()  # after the commit
         messages.success(request, f"Assessment {assessment.name} deleted.")
         return redirect("curriculum:offering_setup", offering_id=offering.id)
@@ -216,7 +214,7 @@ def save_assessment_weights(request, offering_id):
         (w.assessment_id, w.learning_outcome_id): w
         for w in AssessmentLOWeight.objects.filter(assessment__offering=offering)
     }
-    with transaction.atomic():
+    with transaction.atomic(), recompute_once(offering):
         for assessment in context["assessments"]:
             for lo in context["los"]:
                 weight = parsed[f"aw_{assessment.id}_{lo.id}"]
@@ -258,7 +256,7 @@ def save_po_weights(request, offering_id):
         (w.learning_outcome_id, w.program_outcome_id): w
         for w in LOPOWeight.objects.filter(learning_outcome__offering=offering)
     }
-    with transaction.atomic():
+    with transaction.atomic(), recompute_once(offering):
         for lo in context["los"]:
             for po in context["pos"]:
                 weight = parsed[f"pw_{lo.id}_{po.id}"]
@@ -373,22 +371,27 @@ def syllabus_apply(request, offering_id):
 
     counts = {"los": 0, "assessments": 0, "po_links": 0, "lo_links": 0}
     pos = {po.number: po for po in ProgramOutcome.objects.all()}
-    with transaction.atomic():
+    with transaction.atomic(), recompute_once(offering):
         # Existing rows are never changed: only what is missing gets created.
         los = {lo.code: lo for lo in offering.learning_outcomes.all()}
         assessments = {a.name: a for a in offering.assessments.all()}
+        # get_or_create, not create: a second click on Apply may have created the row in the meantime.
         for item in proposal["learning_outcomes"]:
             if item["code"] not in los:
-                los[item["code"]] = LearningOutcome.objects.create(
-                    offering=offering, code=item["code"], description=item["description"]
+                los[item["code"]], created = LearningOutcome.objects.get_or_create(
+                    offering=offering, code=item["code"], defaults={"description": item["description"]}
                 )
-                counts["los"] += 1
+                counts["los"] += created
         for item in proposal["assessments"]:
             if item["name"] not in assessments:
-                assessments[item["name"]] = Assessment.objects.create(offering=offering, name=item["name"])
-                counts["assessments"] += 1
+                assessments[item["name"]], created = Assessment.objects.get_or_create(
+                    offering=offering, name=item["name"]
+                )
+                counts["assessments"] += created
         for item in proposal["learning_outcomes"]:
             for link in item["po_links"]:
+                if link["po"] not in pos:  # the PO was deleted after the proposal was made
+                    continue
                 _, created = LOPOWeight.objects.get_or_create(
                     learning_outcome=los[item["code"]],
                     program_outcome=pos[link["po"]],
@@ -406,7 +409,7 @@ def syllabus_apply(request, offering_id):
                 )
                 counts["lo_links"] += created
     refresh_department_stats()
-    del request.session[proposal_session_key(offering)]
+    request.session.pop(proposal_session_key(offering), None)
     messages.success(
         request,
         f"Applied: {counts['los']} learning outcomes, {counts['assessments']} assessments, "

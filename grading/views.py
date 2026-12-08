@@ -155,6 +155,11 @@ def import_template(request, offering_id):
     sheet.append(["student_number"] + [a.name for a in offering.assessments.all()])
     for enrollment in enrolled_students(offering):
         sheet.append([enrollment.student.student_number])  # kept as text, so leading zeros survive
+    # openpyxl stores text that starts with "=" as a formula; an assessment name such as "=HYPERLINK(...)"
+    # must stay plain text, so every cell is written as a string.
+    for row in sheet.iter_rows():
+        for cell in row:
+            cell.data_type = "s"
     response = HttpResponse(content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     response["Content-Disposition"] = f'attachment; filename="grades_{offering.course.code}.xlsx"'
     workbook.save(response)

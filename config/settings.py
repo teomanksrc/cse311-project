@@ -41,7 +41,8 @@ def check_secret_key(key, debug):
 
 
 DEBUG = env_bool("DJANGO_DEBUG", True)
-SECRET_KEY = check_secret_key(os.environ.get("DJANGO_SECRET_KEY", DEV_SECRET_KEY), DEBUG)
+# "or": a blank line such as DJANGO_SECRET_KEY= in .env counts as not set.
+SECRET_KEY = check_secret_key(os.environ.get("DJANGO_SECRET_KEY") or DEV_SECRET_KEY, DEBUG)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 # Only needed for origins other than the site's own host (e.g. a custom domain): "https://example.org,..."
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
@@ -132,7 +133,7 @@ def use_postgres(use_sqlite, debug, reachable, where):
 
 
 DB_HOST = os.environ.get("POSTGRES_HOST", "localhost")
-DB_PORT = int(os.environ.get("POSTGRES_PORT", "5432"))
+DB_PORT = int(os.environ.get("POSTGRES_PORT") or "5432")
 
 USE_POSTGRES = use_postgres(
     use_sqlite=env_bool("USE_SQLITE", False),
@@ -206,7 +207,7 @@ LOGOUT_REDIRECT_URL = "accounts:login"
 # For real SMTP set EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend and the variables below.
 EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost")
-EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "25"))
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT") or "25")
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", False)

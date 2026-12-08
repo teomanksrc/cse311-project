@@ -35,12 +35,14 @@ def sync_alerts():
                 alert.delete()
                 counts["deleted"] += 1
             elif alert.score != score:
-                alert.score = score
-                alert.save()
-                counts["updated"] += 1
+                # update(), not save(): if a parallel run deleted the row, save() would insert it again.
+                counts["updated"] += POAlert.objects.filter(pk=alert.pk).update(score=score)
         for (student_id, po_id), score in low_scores.items():
-            POAlert.objects.create(student_id=student_id, program_outcome_id=po_id, score=score)
-            counts["created"] += 1
+            # get_or_create: a parallel run (double click, or the command at the same time) may have created it.
+            _, created = POAlert.objects.get_or_create(
+                student_id=student_id, program_outcome_id=po_id, defaults={"score": score}
+            )
+            counts["created"] += created
     return counts
 
 
@@ -78,7 +80,16 @@ def send_pending_alerts():
         if not student.email:
             counts["skipped"] += 1  # stays pending
             continue
-        lines = [f"- PO{a.program_outcome.number} ({a.program_outcome.short_name}): {a.score:.1f}" for a in alerts]
+        # Claim the alerts before sending, so a parallel run cannot mail the same student again. The message
+        # lists only the rows this run claimed (another run may have taken some, or a sync deleted them).
+        claimed_at = timezone.now()
+        POAlert.objects.filter(id__in=[a.id for a in alerts], emailed_at__isnull=True).update(emailed_at=claimed_at)
+        claimed = POAlert.objects.filter(student=student, emailed_at=claimed_at).select_related("program_outcome")
+        claimed = list(claimed.order_by("program_outcome__number"))
+        if not claimed:
+            continue  # another run has taken them
+        ids = [a.id for a in claimed]
+        lines = [f"- PO{a.program_outcome.number} ({a.program_outcome.short_name}): {a.score:.1f}" for a in claimed]
         body = (
             f"Hello {student.get_full_name() or student.username},\n\n"
             f"These program outcomes are below {LOW_SCORE_THRESHOLD}:\n\n" + "\n".join(lines) + "\n\n"
@@ -86,10 +97,12 @@ def send_pending_alerts():
         )
         try:
             send_mail("Low program outcome score alert", body, None, [student.email])
-        except OSError:  # includes smtplib.SMTPException; try again on the next run
+        except Exception as exc:
+            # Not sent: release the claim, so the next run tries again.
+            POAlert.objects.filter(id__in=ids, emailed_at=claimed_at).update(emailed_at=None)
+            if not isinstance(exc, OSError):  # OSError includes smtplib.SMTPException
+                raise
             counts["failed"] += 1
             continue
-        with transaction.atomic():
-            POAlert.objects.filter(id__in=[a.id for a in alerts]).update(emailed_at=timezone.now())
         counts["sent"] += 1
     return counts

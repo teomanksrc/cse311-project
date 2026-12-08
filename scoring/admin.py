@@ -23,6 +23,20 @@ class ReadOnlyAdmin(admin.ModelAdmin):
         return not request.path.startswith(own_pages)
 
 
+class FixedParentsAdmin(admin.ModelAdmin):
+    """The links in fixed_parents can be chosen when a row is added, but not changed afterwards.
+
+    The cached scores are recomputed for the student and offering a row belongs to now; moving a grade, an
+    enrollment or a weight to another one would leave the old one's scores stale. Delete the row and add a new one.
+    """
+
+    fixed_parents = ()
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        return (*fields, *self.fixed_parents) if obj else fields
+
+
 class AllGradesEnteredFilter(admin.SimpleListFilter):
     """Filter on is_incomplete, asked the positive way round (Yes = nothing missing)."""
 

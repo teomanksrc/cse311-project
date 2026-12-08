@@ -14,7 +14,8 @@ from curriculum.models import (
     LOPOWeight,
     ProgramOutcome,
 )
-from grading.models import Grade
+from grading.models import Enrollment, Grade
+from scoring import recompute
 from scoring.models import StudentPOScore
 
 
@@ -34,6 +35,17 @@ class SetupTestBase(TestCase):
 
     def url(self, name, *args):
         return reverse(f"curriculum:{name}", args=[self.offering.id, *args])
+
+    def count_student_recomputes(self):
+        """Counts recompute_student calls, both from the signals and from recompute_offering."""
+        counter = mock.Mock(wraps=recompute.recompute_student)
+        self.addCleanup(mock.patch.stopall)
+        mock.patch("scoring.signals.recompute_student", counter).start()
+        mock.patch("scoring.recompute.recompute_student", counter).start()
+        return counter
+
+    def student_count(self):
+        return Enrollment.objects.filter(offering=self.offering).count()
 
     def po_score(self, number):
         return StudentPOScore.objects.get(student=self.batuhan, program_outcome__number=number).score
@@ -135,7 +147,13 @@ class AssessmentTests(SetupTestBase):
         response = self.client.get(self.url("assessment_delete", self.midterm.id))
         self.assertContains(response, "remove 2 grade(s)")
         before = self.po_score(1)
+        counter = self.count_student_recomputes()
         self.client.post(self.url("assessment_delete", self.midterm.id))
+        # Once per student, in student-id order (not once per deleted grade, in the order the rows came back).
+        students = [call.args[0].id for call in counter.call_args_list]
+        self.assertEqual(
+            students, sorted(Enrollment.objects.filter(offering=self.offering).values_list("student_id", flat=True))
+        )
         self.assertFalse(Assessment.objects.filter(pk=self.midterm.id).exists())
         self.assertFalse(Grade.objects.filter(assessment_id=self.midterm.id).exists())
         self.assertNotEqual(self.po_score(1), before)
@@ -182,9 +200,31 @@ class AssessmentWeightGridTests(SetupTestBase):
             self.assertEqual(response.status_code, 200, bad)
 
     def test_unchanged_grid_does_not_recompute(self):
-        with mock.patch("scoring.signals.recompute_offering") as recompute:
-            self.client.post(self.url("assessment_weights"), self.current_assessment_cells())
-        recompute.assert_not_called()
+        counter = self.count_student_recomputes()
+        self.client.post(self.url("assessment_weights"), self.current_assessment_cells())
+        counter.assert_not_called()
+
+    def test_many_changed_cells_recompute_each_student_once(self):
+        data = self.current_assessment_cells()
+        data[f"aw_{self.midterm.id}_{self.lo1.id}"] = "5"
+        data[f"aw_{self.project.id}_{self.lo1.id}"] = ""
+        data[f"aw_{self.midterm.id}_{self.lo2.id}"] = "0.25"
+        counter = self.count_student_recomputes()
+        self.client.post(self.url("assessment_weights"), data)
+        self.assertEqual(counter.call_count, self.student_count())
+
+    def test_nested_recompute_once_recomputes_once_at_the_outer_end(self):
+        counter = self.count_student_recomputes()
+        weight = AssessmentLOWeight.objects.filter(assessment__offering=self.offering).first()
+        with recompute.recompute_once(self.offering):
+            with recompute.recompute_once(self.offering):
+                weight.weight = 3
+                weight.save()
+            counter.assert_not_called()  # the inner block leaves the recompute to the outer one
+            weight.weight = 4
+            weight.save()
+            counter.assert_not_called()
+        self.assertEqual(counter.call_count, self.student_count())
 
 
 class POWeightGridTests(SetupTestBase):
@@ -205,7 +245,9 @@ class POWeightGridTests(SetupTestBase):
         data = self.current_po_cells()
         data[f"pw_{self.lo1.id}_{po8.id}"] = "3"
         data[f"pw_{self.lo2.id}_{po2.id}"] = ""
+        counter = self.count_student_recomputes()
         self.client.post(self.url("po_weights"), data)
+        self.assertEqual(counter.call_count, self.student_count())
         self.assertTrue(StudentPOScore.objects.filter(student=self.batuhan, program_outcome=po8).exists())
         self.assertFalse(StudentPOScore.objects.filter(student=self.batuhan, program_outcome=po2).exists())
 
