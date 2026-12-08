@@ -32,7 +32,7 @@ python manage.py refresh_stats
 python manage.py replication_status
 docker compose up -d --wait
 ```
-On this Windows machine use `.\.venv\Scripts\python` if the venv is not activated. `gh` is not installed; pull requests are opened in the browser.
+On this Windows machine use `.\.venv\Scripts\python` if the venv is not activated. `gh` is installed at `"C:\Program Files\GitHub CLI\gh.exe"` (logged in as teomanksrc): open and merge pull requests with it (`gh pr merge --merge --delete-branch`).
 
 ## Rules and decisions (details in docs/design-decisions.md)
 - score = sum(weight x score) / sum(weights). Keep full precision, round to 1 decimal only for display.
@@ -54,7 +54,8 @@ On this Windows machine use `.\.venv\Scripts\python` if the venv is not activate
 - Add an index only where a real query plan justifies it (`docs/performance.md`). Load tests use the scratch database `po_system_perf`, never `po_system`.
 
 ## Git
-- Branches: `main`, `develop`, `feature/<name>`; feature branches go into `develop` through pull requests with a merge commit. Do not commit, push or merge unless the user asks.
+- Branches: `main`, `develop`, `feature/<name>`; feature branches go into `develop` through pull requests with a merge commit. Tiny fixes may be committed on `develop` directly. Do not commit, push or merge unless the user asks.
+- `ci.yml` runs the tests with `--parallel` (about 2 minutes on GitHub).
 - Ask who the commit author is and use `git commit --author="Name <github-email>"`; the CSE 311 report needs per-member contribution charts.
 - No Claude co-author line in commit messages.
 
