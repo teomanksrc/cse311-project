@@ -3,6 +3,7 @@
 Callers catch only LLMError. The API key is sent in a header, never in the URL, and is never logged.
 """
 
+import http.client
 import json
 import socket
 import time
@@ -49,7 +50,8 @@ def _call(prompt: str, as_json: bool, retry: bool = True) -> str:
         raise LLMError(f"Gemini returned HTTP {exc.code}.") from exc
     except (socket.timeout, TimeoutError) as exc:
         raise LLMError("Gemini request timed out.") from exc
-    except (urllib.error.URLError, OSError) as exc:
+    # HTTPException covers a connection that breaks while the reply is read (IncompleteRead); it is not an OSError.
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
         raise LLMError("Could not reach Gemini.") from exc
     except ValueError as exc:  # malformed JSON or bad UTF-8 in the reply
         raise LLMError("Gemini reply was not valid JSON.") from exc

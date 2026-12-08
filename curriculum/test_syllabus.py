@@ -370,6 +370,46 @@ class SyllabusViewTests(TestCase):
         )
         self.assertEqual(str(weight.weight), "0.50")
 
+    def test_apply_skips_a_po_deleted_after_the_upload(self):
+        empty = CourseOffering.objects.create(
+            course=self.offering.course, term="2030-Spring", instructor=self.instructor
+        )
+        with mock.patch("reporting.llm.generate_json", return_value=good_reply()):
+            self.client.post(reverse("curriculum:syllabus_upload", args=[empty.id]), {"text": "x"})
+        ProgramOutcome.objects.filter(number=2).delete()
+        with mock.patch("curriculum.views.refresh_department_stats"):
+            response = self.client.post(reverse("curriculum:syllabus_apply", args=[empty.id]), follow=True)
+        self.assertContains(response, "2 LO-PO weights")
+        self.assertEqual(
+            sorted(
+                LOPOWeight.objects.filter(learning_outcome__offering=empty).values_list(
+                    "program_outcome__number", flat=True
+                )
+            ),
+            [1, 3],
+        )
+
+    def test_applying_the_same_proposal_twice_creates_nothing_the_second_time(self):
+        """Like a double click on Apply: the second request still has the proposal in its session."""
+        empty = CourseOffering.objects.create(
+            course=self.offering.course, term="2030-Spring", instructor=self.instructor
+        )
+        apply_url = reverse("curriculum:syllabus_apply", args=[empty.id])
+        with mock.patch("reporting.llm.generate_json", return_value=good_reply()):
+            self.client.post(reverse("curriculum:syllabus_upload", args=[empty.id]), {"text": "x"})
+        key = f"syllabus_proposal_{empty.id}"
+        proposal = self.client.session[key]
+        with mock.patch("curriculum.views.refresh_department_stats"):
+            self.client.post(apply_url)
+            before = self.counts()
+            session = self.client.session
+            session[key] = proposal
+            session.save()
+            response = self.client.post(apply_url, follow=True)
+        self.assertContains(response, "Applied: 0 learning outcomes, 0 assessments, 0 LO-PO weights")
+        self.assertEqual(self.counts(), before)
+        self.assertNotIn(key, self.client.session)
+
     def test_discard_writes_nothing(self):
         self.upload()
         before = self.counts()

@@ -1,6 +1,10 @@
+import os
+import subprocess
+import sys
 import warnings
 from unittest import mock
 
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db.utils import OperationalError
 from django.test import Client, SimpleTestCase, TestCase, override_settings
@@ -106,3 +110,16 @@ class ReadReplicaTests(SimpleTestCase):
 
     def test_test_suite_runs_without_replica(self):
         self.assertEqual(read_db(), "default")
+
+
+class BlankEnvironmentValueTests(SimpleTestCase):
+    def test_blank_values_count_as_not_set(self):
+        """A line such as DJANGO_SECRET_KEY= in .env must use the default, not crash at startup."""
+        env = {**os.environ, "DJANGO_DEBUG": "True", "USE_SQLITE": "True"}
+        env.update({"DJANGO_SECRET_KEY": "", "POSTGRES_PORT": "", "EMAIL_PORT": ""})
+        code = "import config.settings as s; print(s.SECRET_KEY == s.DEV_SECRET_KEY, s.DB_PORT, s.EMAIL_PORT)"
+        result = subprocess.run(
+            [sys.executable, "-c", code], env=env, cwd=settings.BASE_DIR, capture_output=True, text=True, timeout=60
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), ["True", "5432", "25"])

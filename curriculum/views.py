@@ -375,18 +375,23 @@ def syllabus_apply(request, offering_id):
         # Existing rows are never changed: only what is missing gets created.
         los = {lo.code: lo for lo in offering.learning_outcomes.all()}
         assessments = {a.name: a for a in offering.assessments.all()}
+        # get_or_create, not create: a second click on Apply may have created the row in the meantime.
         for item in proposal["learning_outcomes"]:
             if item["code"] not in los:
-                los[item["code"]] = LearningOutcome.objects.create(
-                    offering=offering, code=item["code"], description=item["description"]
+                los[item["code"]], created = LearningOutcome.objects.get_or_create(
+                    offering=offering, code=item["code"], defaults={"description": item["description"]}
                 )
-                counts["los"] += 1
+                counts["los"] += created
         for item in proposal["assessments"]:
             if item["name"] not in assessments:
-                assessments[item["name"]] = Assessment.objects.create(offering=offering, name=item["name"])
-                counts["assessments"] += 1
+                assessments[item["name"]], created = Assessment.objects.get_or_create(
+                    offering=offering, name=item["name"]
+                )
+                counts["assessments"] += created
         for item in proposal["learning_outcomes"]:
             for link in item["po_links"]:
+                if link["po"] not in pos:  # the PO was deleted after the proposal was made
+                    continue
                 _, created = LOPOWeight.objects.get_or_create(
                     learning_outcome=los[item["code"]],
                     program_outcome=pos[link["po"]],
@@ -404,7 +409,7 @@ def syllabus_apply(request, offering_id):
                 )
                 counts["lo_links"] += created
     refresh_department_stats()
-    del request.session[proposal_session_key(offering)]
+    request.session.pop(proposal_session_key(offering), None)
     messages.success(
         request,
         f"Applied: {counts['los']} learning outcomes, {counts['assessments']} assessments, "
