@@ -18,8 +18,8 @@ Status: **Done** = exists in the current foundation, **Todo** = not built yet.
 
 | # | User story | Pts | Status |
 |---|---|---|---|
-| B1 | As a head, I can manage the 11 POs | 2 | Done (admin site) |
-| B2 | As a head, I can create courses, offerings and assign instructors | 3 | Done (admin site) |
+| B1 | As an admin, I can manage the 11 POs | 2 | Done (admin site) |
+| B2 | As an admin, I can create courses, offerings and assign instructors | 3 | Done (admin site) |
 | B3 | As an instructor, I can define LOs, assessments and weights for my offering | 5 | Done |
 | B4 | As an instructor, weights are validated (positive, 1-5) | 2 | Done |
 

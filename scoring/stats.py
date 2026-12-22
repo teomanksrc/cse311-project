@@ -10,8 +10,8 @@ def refresh_department_stats():
     until the transaction ends, and a recompute holds student row locks, so two transactions could
     wait for each other (deadlock). See docs/design-decisions.md.
 
-    Plain REFRESH, not CONCURRENTLY: the view has 11 rows and refreshes in milliseconds, and
-    CONCURRENTLY cannot run inside a transaction block (Django tests and atomic views use one).
+    Plain REFRESH, not CONCURRENTLY: the view has 11 rows and refreshes in milliseconds, so readers
+    hardly ever wait for the lock.
     On SQLite the object is an ordinary view that is always current, so there is nothing to do.
     """
     if connection.vendor != "postgresql":

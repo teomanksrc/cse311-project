@@ -6,25 +6,25 @@ Answers to the open design questions in the project guidelines (slide 8).
 
 | Question | Decision |
 |---|---|
-| Who provides the program outcomes? | Admin / Department Head. The 11 POs are seeded and editable in the admin site. |
-| Who creates the courses? | Admin / Department Head (course + offering + instructor assignment). |
-| Who creates the learning outcomes? | The instructor of the offering (admin site for now; instructor UI is planned). |
-| Who enters the percentages? | The instructor: Assessment -> LO weights and LO -> PO weights (1-5). |
+| Who provides the program outcomes? | Admin. The 11 POs are seeded and editable in the admin site. |
+| Who creates the courses? | Admin, in the admin site (course + offering + instructor assignment). |
+| Who creates the learning outcomes? | The instructor of the offering, on the course setup page or by uploading a syllabus. |
+| Who enters the percentages? | The instructor, on the course setup page: Assessment -> LO weights and LO -> PO weights (1-5). |
 
 ## Grades and syllabi
 
 | Question | Decision |
 |---|---|
-| Who enters the grades? | The instructor of that offering only. Others get 404. |
-| When and how? | Any time, per assessment, in a table form. An empty cell means "no grade yet". Save and recompute happen in one transaction. |
-| Syllabus <-> PO relationship | Syllabus = offering's LOs + assessments + weights. LOs link to POs via `LOPOWeight`. Syllabus upload auto-configuration is **planned**. |
+| Who enters the grades? | The instructor of that offering. Other instructors get 404, other roles 403. The Admin can correct a grade in the admin site. |
+| When and how? | Any time, per assessment, in a table form, or for the whole course from a CSV/XLSX file. An empty cell in the form means "no grade yet". Save and recompute happen in one transaction. |
+| Syllabus <-> PO relationship | Syllabus = offering's LOs + assessments + weights. LOs link to POs via `LOPOWeight`. Syllabus upload proposes them with AI (Gemini); nothing is saved until the instructor approves, and existing rows are never changed. |
 
 ## Users and roles
 
 | Role | Can do |
 |---|---|
 | Admin | Everything in the admin site; department dashboard. |
-| Department Head | Manage POs, courses, offerings; department-wide PO statistics. |
+| Department Head | Department dashboard, PO coverage, student reports, low-score alerts. No access to the admin site. |
 | Instructor | Own offerings only: LOs, assessments, weights, grades. |
 | Student | Own grades, LO scores and PO profile only (no student id in any URL). |
 
@@ -51,7 +51,7 @@ Answers to the open design questions in the project guidelines (slide 8).
 | Isolation level: READ COMMITTED | PostgreSQL default. Readers never see a half-finished recompute. Recomputes for different students touch different rows; recomputes for the same student are serialized by locking the student's row (`SELECT ... FOR UPDATE`), always in student-id order to avoid deadlocks. SERIALIZABLE would also work but needs retry logic everywhere. |
 | No duplicate indexes | Django already indexes every foreign key; `scoring/test_concurrency.py` checks `pg_index` so duplicates cannot come back. |
 | Department averages in a materialized view | `scoring_department_po_stats` (11 rows) is read by the department dashboard instead of aggregating `StudentPOScore` on every page load. On PostgreSQL it is a `MATERIALIZED VIEW` with a unique index on `program_outcome_id`; on SQLite it is an ordinary `VIEW` with the same name and columns, so the reading code is identical. Measurements: `docs/performance.md`. |
-| Refresh policy for that view | Refresh **once, after the writing transaction has committed** (`scoring.stats.refresh_department_stats()`, called by the grade-entry and import views, `seed_demo`, `seed_load` and the `refresh_stats` command). It is **not** called from `recompute_student` or the signals. Reason: `REFRESH MATERIALIZED VIEW` takes an exclusive lock on the view until its transaction ends, and a recompute holds student row locks (`SELECT ... FOR UPDATE`). Transaction A holding the view lock while waiting for a student row, and transaction B holding that student row while waiting for the view, is a deadlock. Plain `REFRESH` (not `CONCURRENTLY`) is used: 11 rows refresh in milliseconds, and `CONCURRENTLY` cannot run inside a transaction block, which is where Django tests and atomic views run. |
+| Refresh policy for that view | Refresh **once, after the writing transaction has committed** (`scoring.stats.refresh_department_stats()`, called by the grade-entry, import and course setup views, the seed commands, the `refresh_stats` command and the dashboard's Refresh button). It is **not** called from `recompute_student` or the signals. Reason: `REFRESH MATERIALIZED VIEW` takes an exclusive lock on the view until its transaction ends, and a recompute holds student row locks (`SELECT ... FOR UPDATE`). Transaction A holding the view lock while waiting for a student row, and transaction B holding that student row while waiting for the view, is a deadlock. Plain `REFRESH` (not `CONCURRENTLY`) is used: 11 rows refresh in milliseconds, so readers hardly ever wait for the lock. |
 | Accepted staleness of the dashboard | Edits made through the **Django admin site** do not pass through our views, so the department dashboard can be stale after such an edit until the next refresh (the "Refresh" button on the dashboard, `manage.py refresh_stats`, or the next grade save). This is the accepted trade-off of a materialized view. The student dashboard is never stale: it reads the cached score tables, which are rewritten in the same transaction as the change. |
 
 ## Continuous delivery: a published image, deployed to Render + Neon
@@ -64,12 +64,10 @@ The image does not apply migrations when it starts, and the deploy step does not
 
 ## Low-score alerts
 
-A PO score below 60 (`reporting.rules.LOW_SCORE_THRESHOLD`) shows a warning on the student dashboard (computed live) and can trigger an e-mail. `POAlert` (one row per student and PO) remembers what was mailed (`emailed_at`), so a student is not mailed twice about the same low score. If the score recovers, the alert row is deleted; if it drops again later, a new alert is created and mailed again. **E-mail is never sent from signals or from the recompute.** Those run inside the grade-saving transaction and hold student row locks, so a slow or failing mail server would block or roll back grade entry. Instead `sync_alerts()` and `send_pending_alerts()` run on their own: `manage.py send_alerts` (for a scheduled job) or the "Send low-score alerts" button on the department dashboard. A message is marked as sent only after the mail backend accepted it; students without an e-mail address stay pending. By default the console backend prints the message in the terminal; real SMTP is configured with `EMAIL_*` environment variables.
+A PO score below 60 (`reporting.rules.LOW_SCORE_THRESHOLD`) shows a warning on the student dashboard (computed live) and can trigger an e-mail. `POAlert` (one row per student and PO) remembers what was mailed (`emailed_at`), so a student is not mailed twice about the same low score. If the score recovers, the alert row is deleted; if it drops again later, a new alert is created and mailed again. **E-mail is never sent from signals or from the recompute.** Those run inside the grade-saving transaction and hold student row locks, so a slow or failing mail server would block or roll back grade entry. Instead `sync_alerts()` and `send_pending_alerts()` run on their own: `manage.py send_alerts` (for a scheduled job) or the "Send low-score alerts" button on the department dashboard. An alert is marked as sent just before its e-mail goes out, so an overlapping run cannot mail it twice, and the mark is removed if sending fails; students without an e-mail address stay pending. By default the console backend prints the message in the terminal; real SMTP is configured with `EMAIL_*` environment variables.
 
-## Integrations (possible, planned)
+## Integrations
 
-Acibadem OBS export/import of grades and POs, LMS grade import, CSV/Excel bulk grade ingestion, email notifications when scores change (low-score alerts are built, see above).
+Built: Google Gemini (syllabus proposals and report commentary), CSV/XLSX bulk grade import, low-score alert e-mails (see above).
 
-## Planned features (not built)
-
-Syllabus upload auto-configuration, bulk grade ingestion, AI-generated student performance reports, third-party integrations, instructor UI for LO and weight management.
+Not built: a real connection to Acibadem OBS or an LMS. The bulk import covers the need: grades exported to a file can be loaded in one step.
