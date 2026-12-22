@@ -26,4 +26,5 @@ EXPOSE 8000
 
 # Migrations are NOT run here: whoever runs the container does that on purpose
 # (docker run ... python manage.py migrate).
-CMD ["gunicorn", "config.wsgi", "--bind", "0.0.0.0:8000"]
+# --timeout 90: a slow Gemini call (30 s, one retry) must end in our own message, not in a killed worker.
+CMD ["gunicorn", "config.wsgi", "--bind", "0.0.0.0:8000", "--timeout", "90"]
