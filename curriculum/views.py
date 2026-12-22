@@ -31,7 +31,7 @@ def get_own_offering(request, offering_id):
 
 def parse_assessment_weight(raw):
     """Return (weight, error). Blank means 'no link'. Any positive decimal that fits the column."""
-    raw = raw.strip()
+    raw = raw.strip().replace(",", ".")  # accept 0,5 as 0.5
     if raw == "":
         return None, None
     try:
@@ -223,7 +223,10 @@ def save_assessment_weights(request, offering_id):
                     if row:
                         row.delete()
                 elif row is None:
-                    AssessmentLOWeight.objects.create(assessment=assessment, learning_outcome=lo, weight=weight)
+                    # not create(): a double click on Save may have created the row in the meantime
+                    AssessmentLOWeight.objects.update_or_create(
+                        assessment=assessment, learning_outcome=lo, defaults={"weight": weight}
+                    )
                 elif row.weight != weight:
                     row.weight = weight
                     row.save()
@@ -265,7 +268,9 @@ def save_po_weights(request, offering_id):
                     if row:
                         row.delete()
                 elif row is None:
-                    LOPOWeight.objects.create(learning_outcome=lo, program_outcome=po, weight=weight)
+                    LOPOWeight.objects.update_or_create(
+                        learning_outcome=lo, program_outcome=po, defaults={"weight": weight}
+                    )
                 elif row.weight != weight:
                     row.weight = weight
                     row.save()

@@ -45,7 +45,9 @@ def enter_grades(request, assessment_id):
         parsed = {}
         has_error = False
         for row in rows:
-            raw = request.POST.get(f"score_{row['enrollment'].id}", "")
+            raw = request.POST.get(f"score_{row['enrollment'].id}")
+            if raw is None:
+                continue  # not on the submitted page (enrolled since it was opened): keep the grade
             row["value"] = raw
             score, error = parse_score(raw)
             row["error"] = error

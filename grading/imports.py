@@ -19,7 +19,7 @@ def parse_score(raw):
     The score is rounded to 2 decimals, as the database stores it (an Excel formula such as =200/3 gives
     66.666...). So re-importing the same file finds every grade unchanged.
     """
-    raw = raw.strip()
+    raw = raw.strip().replace(",", ".")  # accept 85,5 as 85.5
     if raw == "":
         return None, None
     try:
@@ -114,7 +114,7 @@ def validate_import(rows, assessment_ids, enrollments):
         seen_students.add(student_number)
         enrollment_id, student_id = enrollments[student_number]
         for index, assessment_id in columns:
-            raw = row[index].replace(",", ".") if index < len(row) else ""  # accept 85,5 as 85.5
+            raw = row[index] if index < len(row) else ""
             score, error = parse_score(raw)
             if error:
                 errors.append(f"Row {number}, column {header[index]}: '{raw}' - {error.lower()}.")

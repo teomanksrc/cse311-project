@@ -104,6 +104,7 @@ class ParseScoreTests(SimpleTestCase):
         self.assertEqual(parse_score("66.66666666666667"), (Decimal("66.67"), None))
         self.assertEqual(parse_score("85.555"), (Decimal("85.56"), None))
         self.assertEqual(parse_score("90"), (Decimal("90.00"), None))
+        self.assertEqual(parse_score("85,5"), (Decimal("85.50"), None))  # Turkish decimal comma
 
     def test_range(self):
         self.assertEqual(parse_score("99.999"), (Decimal("100.00"), None))

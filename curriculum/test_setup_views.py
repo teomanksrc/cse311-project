@@ -170,10 +170,17 @@ class AssessmentWeightGridTests(SetupTestBase):
         self.assertGreater(self.po_score(1), before)
 
     def test_blank_deletes_link_and_new_link_creates(self):
+        AssessmentLOWeight.objects.filter(assessment=self.midterm, learning_outcome=self.lo2).delete()
         data = self.current_assessment_cells()
         data[f"aw_{self.project.id}_{self.lo1.id}"] = ""
-        data[f"aw_{self.midterm.id}_{self.lo2.id}"] = "0.25"
-        self.client.post(self.url("assessment_weights"), data)
+        data[f"aw_{self.midterm.id}_{self.lo2.id}"] = "0,25"  # a decimal comma works too
+
+        def double_click(offering):  # the first of two clicks has created the new link in the meantime
+            AssessmentLOWeight.objects.create(assessment=self.midterm, learning_outcome=self.lo2, weight=1)
+            return recompute.recompute_once(offering)
+
+        with mock.patch("curriculum.views.recompute_once", double_click):
+            self.client.post(self.url("assessment_weights"), data)
         self.assertFalse(AssessmentLOWeight.objects.filter(assessment=self.project, learning_outcome=self.lo1).exists())
         self.assertEqual(
             AssessmentLOWeight.objects.get(assessment=self.midterm, learning_outcome=self.lo2).weight, Decimal("0.25")

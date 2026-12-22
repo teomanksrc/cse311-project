@@ -227,6 +227,7 @@ class GradeEntryTests(ViewTestBase):
         data = {self.field(self.elif_): "100", self.field(self.can): "50"}
         response = self.client.post(self.url(), data)
         self.assertRedirects(response, self.url(), fetch_redirect_response=False)
+        self.client.post(self.url(), {self.field(self.can): "50"})  # a student who is not on the page keeps the grade
         grade = Grade.objects.get(enrollment__student=self.elif_, assessment=self.cse311_midterm)
         self.assertEqual(grade.score, Decimal("100"))
         po1 = StudentPOScore.objects.get(student=self.elif_, program_outcome__number=1)
