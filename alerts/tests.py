@@ -4,7 +4,9 @@ from unittest import mock
 
 from django.core import mail
 from django.core.management import call_command
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -114,14 +116,14 @@ class SendTests(AlertTestBase):
         """Both runs read the pending alert; the other run claims and sends it first, so this one skips it."""
         self.set_score(self.batuhan, 1, Decimal("50"))
         sync_alerts()
-        real_now = timezone.now
+        now = timezone.now()  # one fixed time for both runs: a claim must not depend on the clock
         other_run = {}
 
         def now_after_another_run():
             if not other_run:  # the first claim of this run: let the other run go first
                 other_run["counts"] = None
                 other_run["counts"] = send_pending_alerts()
-            return real_now()
+            return now
 
         with mock.patch("alerts.services.timezone.now", side_effect=now_after_another_run):
             counts = send_pending_alerts()
@@ -134,24 +136,28 @@ class SendTests(AlertTestBase):
         self.set_score(self.batuhan, 1, Decimal("50"))
         self.set_score(self.batuhan, 2, Decimal("45"))
         sync_alerts()
-        real_now = timezone.now
+        now = timezone.now()  # one fixed time for both runs: a claim must not depend on the clock
 
         def now_after_another_run_took_po1():
-            POAlert.objects.filter(program_outcome__number=1).update(emailed_at=real_now())
-            return real_now()
+            POAlert.objects.filter(program_outcome__number=1).update(emailed_at=now)
+            return now
 
         with mock.patch("alerts.services.timezone.now", side_effect=now_after_another_run_took_po1):
-            self.assertEqual(send_pending_alerts()["sent"], 1)
+            with CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(send_pending_alerts()["sent"], 1)
+        if connection.vendor == "postgresql":  # the claim locks the rows; SQLite has no row locks
+            self.assertTrue(any("FOR UPDATE" in q["sql"] for q in ctx.captured_queries))
         self.assertIn("PO2", mail.outbox[0].body)
         self.assertNotIn("PO1", mail.outbox[0].body)
 
     def test_unexpected_send_error_releases_the_alert(self):
         self.set_score(self.batuhan, 1, Decimal("50"))
         sync_alerts()
-        with mock.patch("alerts.services.send_mail", side_effect=RuntimeError("bug")):
-            with self.assertRaises(RuntimeError):
-                send_pending_alerts()
-        self.assertIsNone(POAlert.objects.get().emailed_at)
+        for error in (RuntimeError("bug"), SystemExit(1)):  # SystemExit: the server stops this worker
+            with mock.patch("alerts.services.send_mail", side_effect=error):
+                with self.assertRaises(type(error)):
+                    send_pending_alerts()
+            self.assertIsNone(POAlert.objects.get().emailed_at)
 
 
 class SendButtonTests(AlertTestBase):

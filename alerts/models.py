@@ -7,7 +7,7 @@ from curriculum.models import ProgramOutcome
 class POAlert(models.Model):
     """A student's PO score is below the threshold. One row per student and PO.
 
-    ``emailed_at`` is empty until the e-mail about this alert has been handed to the mail backend,
+    ``emailed_at`` is set just before the e-mail about this alert is sent and cleared again if sending fails,
     so nobody is mailed twice about the same thing.
     """
 
