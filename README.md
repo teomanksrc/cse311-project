@@ -74,6 +74,8 @@ Then open http://127.0.0.1:8000/ and log in with the same users as above.
 
 ## Moving to another machine (for example the presentation laptop)
 
+Setting up the presentation Mac with Claude Code: ask it to follow [SETUP_MAC.md](SETUP_MAC.md).
+
 The database is not in the repository, so a new machine starts empty. Two ways to get the demo data there:
 
 **A. Rebuild it (recommended).** `seed_showcase` produces exactly the same data on every machine.
