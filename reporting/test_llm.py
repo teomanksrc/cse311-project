@@ -19,8 +19,8 @@ def fake_response(payload, status=200):
     return response
 
 
-def gemini_reply(text):
-    return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+def gemini_reply(*texts):
+    return {"candidates": [{"content": {"parts": [{"text": text} for text in texts]}}]}
 
 
 @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
@@ -41,6 +41,23 @@ class LLMTests(SimpleTestCase):
         self.assertEqual(llm.generate_json("hi"), {"a": 1})
         body = json.loads(urlopen.call_args.args[0].data)
         self.assertEqual(body["generationConfig"], {"responseMimeType": "application/json"})
+
+    @mock.patch("urllib.request.urlopen")
+    def test_reply_split_into_parts_is_joined(self, urlopen):
+        # Gemini sometimes cuts one reply into several parts; the first one can be as short as "Hello."
+        urlopen.return_value = fake_response(gemini_reply("Hello.", " Your scores", " are good."))
+        self.assertEqual(llm.generate_text("hi"), "Hello. Your scores are good.")
+        urlopen.return_value = fake_response(gemini_reply('{"a": ', "1}"))
+        self.assertEqual(llm.generate_json("hi"), {"a": 1})
+
+    @mock.patch("urllib.request.urlopen")
+    def test_thought_and_non_text_parts_are_ignored(self, urlopen):
+        reply = gemini_reply("thinking", "answer")
+        parts = reply["candidates"][0]["content"]["parts"]
+        parts[0]["thought"] = True
+        parts.append({"thoughtSignature": "abc"})
+        urlopen.return_value = fake_response(reply)
+        self.assertEqual(llm.generate_text("hi"), "answer")
 
     @mock.patch("urllib.request.urlopen")
     def test_invalid_json_raises(self, urlopen):
@@ -102,7 +119,14 @@ class LLMTests(SimpleTestCase):
 
     @mock.patch("urllib.request.urlopen")
     def test_empty_or_blocked_response_raises(self, urlopen):
-        for payload in ({}, {"candidates": []}, {"promptFeedback": {"blockReason": "SAFETY"}}, gemini_reply("  ")):
+        for payload in (
+            {},
+            {"candidates": []},
+            {"promptFeedback": {"blockReason": "SAFETY"}},
+            gemini_reply("  "),
+            gemini_reply(None),
+            gemini_reply(),
+        ):
             urlopen.return_value = fake_response(payload)
             with self.assertRaises(llm.LLMError):
                 llm.generate_text("hi")

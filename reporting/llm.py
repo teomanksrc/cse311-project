@@ -56,11 +56,14 @@ def _call(prompt: str, as_json: bool, retry: bool = True) -> str:
     except ValueError as exc:  # malformed JSON or bad UTF-8 in the reply
         raise LLMError("Gemini reply was not valid JSON.") from exc
 
+    # One reply can arrive cut into several parts ("Hello." + the rest), so join them all. Parts marked
+    # "thought" are the model's reasoning, not the answer.
     try:
-        text = data["candidates"][0]["content"]["parts"][0]["text"]
-    except (KeyError, IndexError, TypeError) as exc:
+        parts = data["candidates"][0]["content"]["parts"]
+        text = "".join(part.get("text") or "" for part in parts if not part.get("thought"))
+    except (KeyError, IndexError, TypeError, AttributeError) as exc:
         raise LLMError("Gemini returned an empty or blocked response.") from exc
-    if not isinstance(text, str) or not text.strip():
+    if not text.strip():
         raise LLMError("Gemini returned an empty response.")
     return text.strip()
 
