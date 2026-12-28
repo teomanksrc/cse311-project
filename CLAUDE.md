@@ -19,7 +19,6 @@ openpyxl (XLSX import), pypdf (syllabus PDF), Gemini free tier through the stand
 - `docker-compose.yml`: `db` (primary, `docker/pg_hba.conf` allows replication) and optional `db-replica` (profile `replica`, port 5433, streaming hot standby)
 - `Dockerfile`, `.github/workflows/ci.yml` (tests + ruff), `cd.yml` (after CI passes on `main`, publishes the image to ghcr.io, then deploys it to Render through the `RENDER_DEPLOY_HOOK_URL` secret)
 - Live demo: https://cse311-cloudsystem.onrender.com (Render free web service + Neon PostgreSQL). Migrations and seeds against production run locally with `docker run --env-file .env.deploy ...` (git-ignored); never read or print `.env.deploy`
-- `SETUP_MAC.md` step-by-step setup of the presentation Mac: if the user asks to set the project up on a Mac, follow it
 - `PLAN.md` local working notes (git-ignored, not in the repository): progress, decisions, what is still to do
 
 ## Commands
